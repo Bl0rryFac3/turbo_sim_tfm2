@@ -6,15 +6,6 @@ It speeds up background matches between two AI teams in Simple mode. The AI pick
 
 Background AI drafts can be less strategic, so match results and standings can change. In my 0.7.3 test with 275 champions, the same advance went from **6 minutes 20 seconds to 31.6 seconds**. Times vary by save and PC.
 
-## Download
-
-| Teamfight Manager 2 | Turbo Sim |
-| --- | --- |
-| **0.8.0 on Windows x64** | [Download Turbo Sim 1.1.0](https://github.com/Bl0rryFac3/turbo_sim_tfm2/releases/download/v1.1.0/Turbo_Sim-1.1.0-TFM2-0.8.0-Windows-x64.zip) |
-| 0.7.4 on Windows x64 | [Download Turbo Sim 1.0.1](https://github.com/Bl0rryFac3/turbo_sim_tfm2/releases/download/v1.0.1/turbo_sim_tfm2_v1.0.1.zip) |
-
-Turbo Sim checks the game version and Windows executable at startup. The 0.8.0 port's source is available at [tag `v1.1.0`](https://github.com/Bl0rryFac3/turbo_sim_tfm2/tree/v1.1.0).
-
 ## Install
 
 1. Close the game. If you have an older Turbo Sim or Faster Days install, move its folder out of `mods` first.
