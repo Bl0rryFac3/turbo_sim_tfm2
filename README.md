@@ -12,4 +12,4 @@ Background AI drafts can be less strategic, so match results and standings can c
 2. Extract the ZIP and put the `Turbo_Sim` folder inside the game's `mods` folder.
 3. Open the game, enable **Turbo Sim** in the Mods menu, and restart. Set **Simulation Intensity** to **Simple**.
 
-Turbo Sim 1.0.1 is for Teamfight Manager 2 **0.7.4 on Windows**. Turbo is on by default. To keep faster Simple simulation with normal AI drafts, close the game, set `mods/Turbo_Sim/turbo.txt` to `off`, keep `enabled.txt` set to `on`, and restart.
+Turbo Sim 1.1.0 is for Teamfight Manager 2 **0.8.0 on Windows**. Turbo is on by default. To keep faster Simple simulation with normal AI drafts, close the game, set `mods/Turbo_Sim/turbo.txt` to `off`, keep `enabled.txt` set to `on`, and restart.

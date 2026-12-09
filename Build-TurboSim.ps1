@@ -15,9 +15,9 @@ if ($game -isnot [IO.DirectoryInfo]) {
 }
 
 $exe = Join-Path $game.FullName 'TeamfightManager2.exe'
-$expected = 'c74955e11f4845f93dcb73f90c5cdd442615ac72f40ed642a1fdeb5f41def01e'
+$expected = '7aa5b1308f7527b7de09196ef351a5552546084d93130f5af46eb0f6f779c794'
 if ((Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash -ine $expected) {
-    throw 'This source targets the Windows 0.7.4 executable used to build Turbo Sim.'
+    throw 'This source targets the Windows 0.8.0 executable used to build Turbo Sim.'
 }
 
 $cargo = Get-Command cargo -CommandType Application -ErrorAction Stop | Select-Object -First 1

@@ -20,18 +20,18 @@ static TFM2_TURBO_ORIGINAL_DISPATCH: AtomicUsize = AtomicUsize::new(0);
 #[no_mangle]
 static TFM2_TURBO_DRAFT_JOBS: AtomicU64 = AtomicU64::new(0);
 
-const COPY_RVA: usize = 0x03f5_14b3;
-const DISPATCH_RVA: usize = 0x0272_3ec0;
-const FIRST_RELAY_RVA: usize = 0x05a4_0000;
+const COPY_RVA: usize = 0x0462_4f33;
+const DISPATCH_RVA: usize = 0x030b_d5e0;
+const FIRST_RELAY_RVA: usize = 0x0633_0000;
 const PAGE_READWRITE: u32 = 0x04;
 const PAGE_EXECUTE_READ: u32 = 0x20;
 const PAGE_EXECUTE_READWRITE: u32 = 0x40;
 const COMMIT_AND_RESERVE: u32 = 0x3000;
 const MEM_RELEASE: u32 = 0x8000;
 const CALL_SITES: [(usize, [u8; 5]); 3] = [
-    (0x02f5_1968, [0xe8, 0x46, 0xfb, 0xff, 0x00]),
-    (0x02f5_5cff, [0xe8, 0xbc, 0xe1, 0x7c, 0xff]),
-    (0x02f5_b8c2, [0xe8, 0xf9, 0x85, 0x7c, 0xff]),
+    (0x0359_abdf, [0xe8, 0x4f, 0xa3, 0x08, 0x01]),
+    (0x0359_adf8, [0xe8, 0xe3, 0x27, 0xb2, 0xff]),
+    (0x035a_33cc, [0xe8, 0x0f, 0xa2, 0xb1, 0xff]),
 ];
 
 static STATUS: OnceLock<Result<(), &'static str>> = OnceLock::new();
@@ -54,16 +54,16 @@ impl Drop for Relay {
     }
 }
 
-struct WritableCode {
+struct WritablePage {
     address: *mut c_void,
     old_protection: u32,
 }
 
-impl Drop for WritableCode {
+impl Drop for WritablePage {
     fn drop(&mut self) {
         let mut ignored = 0;
         unsafe {
-            VirtualProtect(self.address, 5, self.old_protection, &mut ignored);
+            VirtualProtect(self.address, 1, self.old_protection, &mut ignored);
         }
     }
 }
@@ -105,39 +105,46 @@ unsafe fn install() -> Result<(), &'static str> {
     }
     for (rva, original) in CALL_SITES {
         if slice::from_raw_parts(image.add(rva), original.len()) != original {
-            return Err("A draft call site differs from the verified 0.7.4 build.");
+            return Err("A draft call site differs from the verified 0.8.0 build.");
         }
     }
 
     let relay = allocate_relay(image)?;
     let mut replacements = [[0xe8, 0, 0, 0, 0]; CALL_SITES.len()];
-    let mut writable = Vec::with_capacity(CALL_SITES.len());
+    // All five-byte calls fit within their respective 4 KiB Windows x64 pages.
+    // Acquire each page once so overlapping sites cannot overwrite its saved protection.
+    let mut writable: Vec<WritablePage> = Vec::with_capacity(CALL_SITES.len());
     for (index, (rva, original)) in CALL_SITES.into_iter().enumerate() {
         let address = image.add(rva);
         let delta = (relay.0 as isize) - (address.add(original.len()) as isize);
         let relative = i32::try_from(delta).map_err(|_| "The relay is outside CALL range.")?;
         replacements[index][1..].copy_from_slice(&relative.to_le_bytes());
+        let page = image.add(rva & !0xfff).cast();
+        if writable.iter().any(|guard| guard.address == page) {
+            continue;
+        }
         let mut old_protection = 0;
-        if VirtualProtect(address.cast(), original.len(), PAGE_EXECUTE_READWRITE, &mut old_protection) == 0 {
+        if VirtualProtect(page, 1, PAGE_EXECUTE_READWRITE, &mut old_protection) == 0 {
             return Err("Windows rejected a temporary change to page protection.");
         }
-        writable.push(WritableCode { address: address.cast(), old_protection });
+        writable.push(WritablePage { address: page, old_protection });
     }
 
     TFM2_TURBO_ORIGINAL_COPY.store(image.add(COPY_RVA) as usize, Ordering::Release);
     TFM2_TURBO_ORIGINAL_DISPATCH.store(image.add(DISPATCH_RVA) as usize, Ordering::Release);
-    for (code, replacement) in writable.iter().zip(replacements.iter()) {
-        ptr::copy_nonoverlapping(replacement.as_ptr(), code.address.cast(), replacement.len());
+    for ((rva, _), replacement) in CALL_SITES.into_iter().zip(replacements.iter()) {
+        ptr::copy_nonoverlapping(replacement.as_ptr(), image.add(rva), replacement.len());
     }
     let process = GetCurrentProcess();
-    if writable.iter().any(|code| FlushInstructionCache(process, code.address, 5) == 0) {
-        for (code, (_, original)) in writable.iter().zip(CALL_SITES) {
-            ptr::copy_nonoverlapping(original.as_ptr(), code.address.cast(), original.len());
-            FlushInstructionCache(process, code.address, original.len());
+    if CALL_SITES.iter().any(|(rva, bytes)| FlushInstructionCache(process, image.add(*rva).cast(), bytes.len()) == 0) {
+        for (rva, original) in CALL_SITES {
+            let address = image.add(rva);
+            ptr::copy_nonoverlapping(original.as_ptr(), address, original.len());
+            FlushInstructionCache(process, address.cast(), original.len());
         }
         return Err("Windows rejected the instruction cache flush.");
     }
-    // Sites are in different pages. Restore every page before returning.
+    // Close the writable windows before returning to the host.
     drop(writable);
     // The patched calls reference this relay until process exit.
     std::mem::forget(relay);
