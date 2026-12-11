@@ -6,15 +6,15 @@ mod turbo;
 const MOD_ID: &str = "Turbo_Sim";
 const SUPPORTED_VERSION: GameVersionV1 = GameVersionV1 {
     major: 0,
-    minor: 7,
-    patch: 4,
+    minor: 8,
+    patch: 0,
 };
 
 fn init(host: &StableHost) -> StableMod {
     #[allow(unused_mut)]
     let mut module = StableMod::new(MOD_ID);
     if host.game_version() != SUPPORTED_VERSION {
-        host.log(LogLevel::Warn, "Turbo Sim requires Teamfight Manager 2 version 0.7.4.");
+        host.log(LogLevel::Warn, "Turbo Sim requires Teamfight Manager 2 version 0.8.0.");
         return module;
     }
     match platform::apply() {
@@ -55,18 +55,19 @@ mod platform {
     use std::path::Path;
     use std::ptr;
     use std::slice;
-    use std::sync::atomic::{AtomicU16, Ordering};
+    use std::sync::atomic::{AtomicU8, Ordering};
 
-    const EXECUTABLE_LENGTH: usize = 94_511_104;
+    const EXECUTABLE_LENGTH: usize = 103_913_984;
     const EXECUTABLE_SHA256: [u8; 32] = [
-        0xc7, 0x49, 0x55, 0xe1, 0x1f, 0x48, 0x45, 0xf9, 0x3d, 0xcb, 0x73, 0xf9, 0x0c, 0x5c,
-        0xdd, 0x44, 0x26, 0x15, 0xac, 0x72, 0xf4, 0x0e, 0xd6, 0x42, 0xa1, 0xfd, 0xeb, 0x5f,
-        0x41, 0xde, 0xf0, 0x1e,
+        0x7a, 0xa5, 0xb1, 0x30, 0x8f, 0x75, 0x27, 0xb7,
+        0xde, 0x09, 0x19, 0x6e, 0xf3, 0x51, 0xa5, 0x55,
+        0x25, 0x46, 0x08, 0x4d, 0x93, 0x13, 0x0f, 0x5a,
+        0xf4, 0x6e, 0xb0, 0xf6, 0xf7, 0x79, 0xc7, 0x94,
     ];
-    const REGION_BRANCH_RVA: usize = 0x02f7_52d8;
-    const ORIGINAL_BRANCH: [u8; 6] = [0x0f, 0x84, 0xb8, 0x01, 0x00, 0x00];
-    const BRANCH_ORIGINAL_PREFIX: u16 = u16::from_le_bytes([0x0f, 0x84]);
-    const BRANCH_PATCHED_PREFIX: u16 = u16::from_le_bytes([0x90, 0xe9]);
+    const REGION_BRANCH_RVA: usize = 0x035b_7085;
+    const ORIGINAL_BRANCH: [u8; 2] = [0x74, 0x19];
+    const BRANCH_ORIGINAL_OPCODE: u8 = ORIGINAL_BRANCH[0];
+    const BRANCH_PATCHED_OPCODE: u8 = 0xeb;
     const PAGE_EXECUTE_READWRITE: u32 = 0x40;
     const SHA256_ALGORITHM: &[u16] = &[
         b'S' as u16, b'H' as u16, b'A' as u16, b'2' as u16, b'5' as u16, b'6' as u16, 0,
@@ -117,7 +118,7 @@ mod platform {
     fn verify_executable(path: &Path) -> Result<(), &'static str> {
         let metadata = fs::metadata(path).map_err(|_| "Could not inspect the game executable.")?;
         if metadata.len() != EXECUTABLE_LENGTH as u64 {
-            return Err("The executable size differs from the supported 0.7.4 build.");
+            return Err("The executable size differs from the supported 0.8.0 build.");
         }
         let bytes = fs::read(path).map_err(|_| "Could not read the game executable.")?;
         if bytes.len() != EXECUTABLE_LENGTH {
@@ -145,7 +146,7 @@ mod platform {
             }
         }
         if hash != EXECUTABLE_SHA256 {
-            return Err("The executable SHA-256 differs from the supported 0.7.4 build.");
+            return Err("The executable SHA-256 differs from the supported 0.8.0 build.");
         }
         Ok(())
     }
@@ -159,19 +160,19 @@ mod platform {
         if slice::from_raw_parts(site, ORIGINAL_BRANCH.len()) != ORIGINAL_BRANCH {
             return Err("The game instructions differ from the supported build.");
         }
-        // The RVA is 2-byte aligned. Keep the same instruction span and destination.
-        // Replace JE rel32 with NOP; JMP rel32 once Simple mode has excluded human teams.
-        let prefix = AtomicU16::from_ptr(site.cast());
+        // After the Simple and human-team checks, skip only the regional exclusion.
+        // JE rel8 and JMP rel8 share the displacement and instruction length.
+        let opcode = AtomicU8::from_ptr(site);
         let address = site.cast::<c_void>();
         let len = ORIGINAL_BRANCH.len();
         let mut old_protection = 0;
         if VirtualProtect(address, len, PAGE_EXECUTE_READWRITE, &mut old_protection) == 0 {
             return Err("Windows rejected the temporary change to code page protection.");
         }
-        let changed = prefix
+        let changed = opcode
             .compare_exchange(
-                BRANCH_ORIGINAL_PREFIX,
-                BRANCH_PATCHED_PREFIX,
+                BRANCH_ORIGINAL_OPCODE,
+                BRANCH_PATCHED_OPCODE,
                 Ordering::SeqCst,
                 Ordering::SeqCst,
             )
@@ -180,14 +181,14 @@ mod platform {
         let process = GetCurrentProcess();
         let flushed = changed && FlushInstructionCache(process, address, len) != 0;
         if changed && !flushed {
-            prefix.store(BRANCH_ORIGINAL_PREFIX, Ordering::SeqCst);
+            opcode.store(BRANCH_ORIGINAL_OPCODE, Ordering::SeqCst);
             FlushInstructionCache(process, address, len);
         }
 
         let mut ignored = 0;
         if VirtualProtect(address, len, old_protection, &mut ignored) == 0 {
             if flushed {
-                prefix.store(BRANCH_ORIGINAL_PREFIX, Ordering::SeqCst);
+                opcode.store(BRANCH_ORIGINAL_OPCODE, Ordering::SeqCst);
                 FlushInstructionCache(process, address, len);
             }
             VirtualProtect(address, len, old_protection, &mut ignored);
