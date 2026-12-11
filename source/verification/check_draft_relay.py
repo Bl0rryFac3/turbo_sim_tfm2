@@ -9,8 +9,8 @@ import tempfile
 import pefile
 from unicorn import UC_ARCH_X86, UC_HOOK_CODE, UC_MODE_64, Uc
 from unicorn.x86_const import (
-    UC_X86_REG_R8, UC_X86_REG_R9, UC_X86_REG_RBP, UC_X86_REG_RBX,
-    UC_X86_REG_RCX, UC_X86_REG_RDX, UC_X86_REG_RSP,
+    UC_X86_REG_R8, UC_X86_REG_R9, UC_X86_REG_RAX, UC_X86_REG_RBP, UC_X86_REG_RBX,
+    UC_X86_REG_RCX, UC_X86_REG_RDX, UC_X86_REG_RSP, UC_X86_REG_XMM0, UC_X86_REG_XMM5,
 )
 
 if len(sys.argv) != 2:
@@ -20,6 +20,9 @@ exe = Path(sys.argv[1]).read_bytes()
 assert hashlib.sha256(exe).hexdigest() == "7aa5b1308f7527b7de09196ef351a5552546084d93130f5af46eb0f6f779c794"
 game_pe = pefile.PE(data=exe, fast_load=True)
 game_base = game_pe.OPTIONAL_HEADER.ImageBase
+route_rva = 0x35b6d40
+assert game_pe.get_data(route_rva, 19) == bytes.fromhex("5541574156415541545657534881ec98000000")
+route_address = game_base + route_rva
 call_sites = {
     0x359abdf: (bytes.fromhex("e84fa30801"), 0x4624f33, 0xa730),
     0x359adf8: (bytes.fromhex("e8e327b2ff"), 0x30bd5e0, 1),
@@ -38,12 +41,13 @@ assembly = Path(__file__).resolve().parent.parent / "src" / "draft.s"
 with tempfile.TemporaryDirectory() as tmp_name:
     tmp = Path(tmp_name)
     source = tmp / "draft.s"
-    source.write_text(".intel_syntax noprefix\n" + assembly.read_text() + """
+    source.write_text(".intel_syntax noprefix\n.set TFM2_RELAY_EMULATION, 1\n" + assembly.read_text() + """
 .data
 .p2align 3
 TFM2_TURBO_ORIGINAL_COPY: .quad 0
 TFM2_TURBO_ORIGINAL_DISPATCH: .quad 0
 TFM2_TURBO_DRAFT_JOBS: .quad 0
+TFM2_TURBO_CALENDAR_ROUTE: .quad 0
 """)
     subprocess.run(["as", "--64", str(source), "-o", str(tmp / "draft.o")], check=True)
     subprocess.run([
@@ -61,19 +65,22 @@ def qword(value):
 def evaluate(site_rva, *, human_team=77, human_count=1, team_a=44, team_b=45,
              intensity=0, tagged_job=3, existing_flag=0, mode_a=0, mode_b=0,
              bucket=2, bucket_mask=7, valid_database=True, valid_context=True,
-             valid_table=True):
+             valid_table=True, role=0, fixture_type=1, route_return=None):
     site = game_base + site_rva
     expected_callee = game_base + call_sites[site_rva][1]
     r8 = call_sites[site_rva][2]
     vm = Uc(UC_ARCH_X86, UC_MODE_64)
-    pages = {(site & ~0xfff), (expected_callee & ~0xfff), relay_base, stub_base, globals_base}
+    pages = {site & ~0xfff, expected_callee & ~0xfff, route_address & ~0xfff,
+             relay_base, stub_base, globals_base}
     for page in pages:
         vm.mem_map(page, 4096)
     vm.mem_write(stub_base, stub_bytes)
     vm.mem_write(relay_base, bytes.fromhex("ff2500000000") + qword(stub_base))
     vm.mem_write(site, b"\xe8" + struct.pack("<i", relay_base - site - 5))
     vm.mem_write(expected_callee, b"\xc3")
-    vm.mem_write(globals_base, qword(game_base + 0x4624f33) + qword(game_base + 0x30bd5e0))
+    vm.mem_write(route_address, b"\xc3")
+    vm.mem_write(globals_base, struct.pack("<4Q", game_base + 0x4624f33, game_base + 0x30bd5e0,
+                                           0, route_address))
 
     scratch = 0x01000000
     vm.mem_map(scratch, 0x40000)
@@ -86,6 +93,7 @@ def evaluate(site_rva, *, human_team=77, human_count=1, team_a=44, team_b=45,
     vm.mem_write(frame + 0x23e18, qword(db if valid_database else 0))
     vm.mem_write(frame + 0x23e00, qword(server if valid_context else 0))
     vm.mem_write(db + 0x737, bytes([intensity]))
+    vm.mem_write(db + 0x740, bytes([role]))
     vm.mem_write(server + 0xd68, qword(human_count))
     vm.mem_write(server + 0xd58, qword(bucket_mask))
     vm.mem_write(server + 0xd50, qword(controls if valid_table else 0))
@@ -97,12 +105,15 @@ def evaluate(site_rva, *, human_team=77, human_count=1, team_a=44, team_b=45,
         vm.mem_write(controls - bucket * 16 - 8, qword(human_team))
 
     vm.mem_write(job, qword(tagged_job))
+    fixture_id = 32
+    vm.mem_write(job + 0x1b8, qword(fixture_type) + qword(fixture_id))
     vm.mem_write(job + 0x258, qword(team_a) + qword(team_b))
     vm.mem_write(job + 0x26b, bytes([existing_flag]))
     job_before = bytes(vm.mem_read(job, 0x270))
     expected_regs = {
         UC_X86_REG_RBP: frame, UC_X86_REG_RBX: 0x1350, UC_X86_REG_RCX: 0x2340,
         UC_X86_REG_RDX: job, UC_X86_REG_R8: r8, UC_X86_REG_R9: 0x3210,
+        UC_X86_REG_XMM0: 0x1234, UC_X86_REG_XMM5: 0x5678,
     }
     for register, value in expected_regs.items():
         vm.reg_write(register, value)
@@ -110,6 +121,17 @@ def evaluate(site_rva, *, human_team=77, human_count=1, team_a=44, team_b=45,
     seen = []
 
     def trace(uc, address, size, _):
+        if address == route_address:
+            assert route_return is not None
+            argument_registers = (UC_X86_REG_RCX, UC_X86_REG_RDX, UC_X86_REG_R8, UC_X86_REG_R9)
+            assert tuple(uc.reg_read(reg) for reg in argument_registers) == (db, server, fixture_type, fixture_id)
+            rsp = uc.reg_read(UC_X86_REG_RSP)
+            assert rsp % 16 == 8
+            assert bytes(uc.mem_read(rsp + 0x28, 16)) == qword(team_a) + qword(team_b)
+            for reg in (*argument_registers, UC_X86_REG_XMM0, UC_X86_REG_XMM5):
+                uc.reg_write(reg, 0xDEAD)
+            uc.reg_write(UC_X86_REG_RAX, route_return)
+            seen.append(address)
         if address == expected_callee:
             seen.append(address)
             assert uc.reg_read(UC_X86_REG_RSP) == stack - 8
@@ -117,7 +139,7 @@ def evaluate(site_rva, *, human_team=77, human_count=1, team_a=44, team_b=45,
 
     vm.hook_add(UC_HOOK_CODE, trace)
     vm.emu_start(site, site + 5, count=25000)
-    assert seen == [expected_callee]
+    assert seen == ([route_address, expected_callee] if route_return is not None else [expected_callee])
     assert vm.reg_read(UC_X86_REG_RSP) == stack
     for register, value in expected_regs.items():
         assert vm.reg_read(register) == value
@@ -134,6 +156,12 @@ cases = [
     ("second human team", {"team_b": 77}, (0, 0)),
     ("Moderate", {"intensity": 1}, (0, 0)),
     ("Detailed", {"intensity": 2}, (0, 0)),
+    ("Reporter background fixture", {"role": 3, "route_return": 1}, (1, 1)),
+    ("Reporter full match", {"role": 3, "route_return": 0}, (0, 0)),
+    ("Reporter unknown competition type", {"role": 3, "fixture_type": 4}, (0, 0)),
+    ("Reporter fixture with protected team", {"role": 3, "team_b": 77}, (0, 0)),
+    ("Reporter Moderate", {"role": 3, "intensity": 1}, (0, 0)),
+    ("Reporter Detailed", {"role": 3, "intensity": 2}, (0, 0)),
     ("special mode A", {"mode_a": 1}, (0, 0)),
     ("special mode B", {"mode_b": 1}, (0, 0)),
     ("no human", {"human_count": 0}, (0, 0)),

@@ -4,6 +4,8 @@ Turbo Sim speeds up calendar advances in Teamfight Manager 2. I made it because 
 
 Faster Days speeds up eligible background matches in Simple mode and keeps normal AI drafts. The optional Turbo setting picks randomly from the champions the AI can legally pick. Pick, ban, and Fearless rules still apply, and matches involving your team use normal drafts.
 
+Reporter fixtures that use the full match simulation also keep normal AI drafts.
+
 Background AI drafts can be less strategic, so match results and standings can change. In my 0.7.3 test with 275 champions, the same advance went from **6 minutes 20 seconds to 31.6 seconds**. Times vary by save and PC.
 
 ## Install

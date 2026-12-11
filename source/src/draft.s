@@ -62,6 +62,17 @@ tfm2_faster_days_draft:
     je .Loriginal
     cmp rax, r10
     je .Loriginal
+
+    // A Reporter can cover several teams. The server's team assignment
+    // can only protect one, so consult the calendar route for these drafts.
+    mov r11, [rbp + 0x23e18]
+    cmp byte ptr [r11 + 0x740], 3
+    jne .Lmark
+    cmp qword ptr [rdx + 0x1b8], 3
+    ja .Loriginal
+    jmp tfm2_reporter_draft
+
+.Lmark:
     mov byte ptr [rdx + 0x26b], 1
     lock inc qword ptr [rip + TFM2_TURBO_DRAFT_JOBS]
 
@@ -73,3 +84,56 @@ tfm2_faster_days_draft:
     jmp qword ptr [rip + TFM2_TURBO_ORIGINAL_DISPATCH]
 .Lcopy:
     jmp qword ptr [rip + TFM2_TURBO_ORIGINAL_COPY]
+
+.p2align 4
+.ifndef TFM2_RELAY_EMULATION
+.seh_proc tfm2_reporter_draft
+.endif
+tfm2_reporter_draft:
+    sub rsp, 0xb8
+    .ifndef TFM2_RELAY_EMULATION
+    .seh_stackalloc 0xb8
+    .seh_endprologue
+    .endif
+
+    // Match the game's route call. The draft job carries the competition
+    // type and fixture ID. The teams occupy the two stack arguments.
+    mov [rsp + 0x20], rax
+    mov [rsp + 0x28], r10
+    mov [rsp + 0x30], rcx
+    mov [rsp + 0x38], rdx
+    mov [rsp + 0x40], r8
+    mov [rsp + 0x48], r9
+    movaps [rsp + 0x50], xmm0
+    movaps [rsp + 0x60], xmm1
+    movaps [rsp + 0x70], xmm2
+    movaps [rsp + 0x80], xmm3
+    movaps [rsp + 0x90], xmm4
+    movaps [rsp + 0xa0], xmm5
+    mov r8, [rdx + 0x1b8]
+    mov r9, [rdx + 0x1c0]
+    mov rcx, r11
+    mov rdx, [rbp + 0x23e00]
+    call qword ptr [rip + TFM2_TURBO_CALENDAR_ROUTE]
+
+    // The original callee still receives the arguments from its call site.
+    mov rcx, [rsp + 0x30]
+    mov rdx, [rsp + 0x38]
+    mov r8, [rsp + 0x40]
+    mov r9, [rsp + 0x48]
+    movaps xmm0, [rsp + 0x50]
+    movaps xmm1, [rsp + 0x60]
+    movaps xmm2, [rsp + 0x70]
+    movaps xmm3, [rsp + 0x80]
+    movaps xmm4, [rsp + 0x90]
+    movaps xmm5, [rsp + 0xa0]
+    test al, al
+    je .Lreporter_full_match
+    add rsp, 0xb8
+    jmp .Lmark
+.Lreporter_full_match:
+    add rsp, 0xb8
+    jmp .Loriginal
+    .ifndef TFM2_RELAY_EMULATION
+    .seh_endproc
+    .endif

@@ -18,10 +18,17 @@ static TFM2_TURBO_ORIGINAL_COPY: AtomicUsize = AtomicUsize::new(0);
 #[no_mangle]
 static TFM2_TURBO_ORIGINAL_DISPATCH: AtomicUsize = AtomicUsize::new(0);
 #[no_mangle]
+static TFM2_TURBO_CALENDAR_ROUTE: AtomicUsize = AtomicUsize::new(0);
+#[no_mangle]
 static TFM2_TURBO_DRAFT_JOBS: AtomicU64 = AtomicU64::new(0);
 
 const COPY_RVA: usize = 0x0462_4f33;
 const DISPATCH_RVA: usize = 0x030b_d5e0;
+const CALENDAR_ROUTE_RVA: usize = 0x035b_6d40;
+const CALENDAR_ROUTE_ENTRY: [u8; 19] = [
+    0x55, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x53, 0x48, 0x81,
+    0xec, 0x98, 0x00, 0x00, 0x00,
+];
 const FIRST_RELAY_RVA: usize = 0x0633_0000;
 const PAGE_READWRITE: u32 = 0x04;
 const PAGE_EXECUTE_READ: u32 = 0x20;
@@ -103,6 +110,10 @@ unsafe fn install() -> Result<(), &'static str> {
     if image.is_null() {
         return Err("The game image could not be located.");
     }
+    let calendar_route = image.add(CALENDAR_ROUTE_RVA);
+    if slice::from_raw_parts(calendar_route, CALENDAR_ROUTE_ENTRY.len()) != CALENDAR_ROUTE_ENTRY {
+        return Err("The calendar route differs from the verified 0.8.0 build.");
+    }
     for (rva, original) in CALL_SITES {
         if slice::from_raw_parts(image.add(rva), original.len()) != original {
             return Err("A draft call site differs from the verified 0.8.0 build.");
@@ -132,6 +143,7 @@ unsafe fn install() -> Result<(), &'static str> {
 
     TFM2_TURBO_ORIGINAL_COPY.store(image.add(COPY_RVA) as usize, Ordering::Release);
     TFM2_TURBO_ORIGINAL_DISPATCH.store(image.add(DISPATCH_RVA) as usize, Ordering::Release);
+    TFM2_TURBO_CALENDAR_ROUTE.store(calendar_route as usize, Ordering::Release);
     for ((rva, _), replacement) in CALL_SITES.into_iter().zip(replacements.iter()) {
         ptr::copy_nonoverlapping(replacement.as_ptr(), image.add(rva), replacement.len());
     }
