@@ -3,11 +3,11 @@
   "author": "Bl0rryFac3",
   "id": "Turbo_Sim",
   "mod_id": "Turbo_Sim",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "contains_code": true,
   "mod_type": "native",
   "last_updated": "2026-12-11",
-  "description": "Faster calendar advances in Simple mode for Windows x64 Teamfight Manager 2 0.8.0.",
+  "description": "Faster unit lookups at all simulation intensities and Faster Days in Simple. For Teamfight Manager 2 0.8.0 on Windows x64.",
   "dependencies": [
     {
       "mod_id": "base",

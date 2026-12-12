@@ -3,6 +3,9 @@ use mod_api_stable::{declare_stable_mod, GameVersionV1, LogLevel, StableHost, St
 #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
 mod turbo;
 
+#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+mod unit_lookup;
+
 const MOD_ID: &str = "Turbo_Sim";
 const SUPPORTED_VERSION: GameVersionV1 = GameVersionV1 {
     major: 0,
@@ -17,7 +20,7 @@ fn init(host: &StableHost) -> StableMod {
         host.log(LogLevel::Warn, "Turbo Sim requires Teamfight Manager 2 version 0.8.0.");
         return module;
     }
-    match platform::apply() {
+    match platform::apply(host) {
         Ok(message) => host.log(LogLevel::Info, message),
         Err(reason) => host.log(
             LogLevel::Warn,
@@ -42,7 +45,7 @@ declare_stable_mod!(init, requires = mod_api_stable::ABI_LEVEL);
 
 #[cfg(not(all(target_os = "windows", target_arch = "x86_64")))]
 mod platform {
-    pub fn apply() -> Result<&'static str, &'static str> {
+    pub fn apply(_host: &super::StableHost) -> Result<&'static str, &'static str> {
         Err("The patch requires the Windows x64 release.")
     }
 }
@@ -203,7 +206,7 @@ mod platform {
         Ok(())
     }
 
-    pub fn apply() -> Result<&'static str, &'static str> {
+    pub fn apply(host: &super::StableHost) -> Result<&'static str, &'static str> {
         let executable = std::env::current_exe().map_err(|_| "Could not locate the game executable.")?;
         if !enabled(&executable)? {
             return Ok("Turbo Sim is off (enabled.txt).");
@@ -211,6 +214,10 @@ mod platform {
         verify_executable(&executable)?;
         // The game loads code mods during startup. The instruction replacement is in memory only.
         unsafe { patch_loaded_image()? };
+        match super::unit_lookup::install() {
+            Ok(()) => host.log(super::LogLevel::Info, "Indexed unit lookup is active at all simulation intensities."),
+            Err(reason) => host.log(super::LogLevel::Warn, reason),
+        }
         super::turbo::configure(&executable);
         Ok("Turbo Sim is active for eligible AI-only matches in Simple mode.")
     }
