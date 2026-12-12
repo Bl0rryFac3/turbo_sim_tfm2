@@ -48,6 +48,7 @@ TFM2_TURBO_ORIGINAL_COPY: .quad 0
 TFM2_TURBO_ORIGINAL_DISPATCH: .quad 0
 TFM2_TURBO_DRAFT_JOBS: .quad 0
 TFM2_TURBO_CALENDAR_ROUTE: .quad 0
+TFM2_TURBO_MODE: .byte 0
 """)
     subprocess.run(["as", "--64", str(source), "-o", str(tmp / "draft.o")], check=True)
     subprocess.run([
@@ -65,7 +66,8 @@ def qword(value):
 def evaluate(site_rva, *, human_team=77, human_count=1, team_a=44, team_b=45,
              intensity=0, tagged_job=3, existing_flag=0, mode_a=0, mode_b=0,
              bucket=2, bucket_mask=7, valid_database=True, valid_context=True,
-             valid_table=True, role=0, fixture_type=1, route_return=None):
+             valid_table=True, role=0, fixture_type=1, route_return=None,
+             mode=1, picks=(0, 0)):
     site = game_base + site_rva
     expected_callee = game_base + call_sites[site_rva][1]
     r8 = call_sites[site_rva][2]
@@ -104,7 +106,10 @@ def evaluate(site_rva, *, human_team=77, human_count=1, team_a=44, team_b=45,
         vm.mem_write(controls + bucket, b"\x40")
         vm.mem_write(controls - bucket * 16 - 8, qword(human_team))
 
+    vm.mem_write(globals_base + 32, bytes([mode]))
     vm.mem_write(job, qword(tagged_job))
+    vm.mem_write(job + 0x88, qword(picks[0]))
+    vm.mem_write(job + 0xa0, qword(picks[1]))
     fixture_id = 32
     vm.mem_write(job + 0x1b8, qword(fixture_type) + qword(fixture_id))
     vm.mem_write(job + 0x258, qword(team_a) + qword(team_b))
@@ -181,6 +186,17 @@ cases = [
     ("unavailable map", {"valid_table": False}, (0, 0)),
     ("oversized map", {"bucket_mask": 65535}, (0, 0)),
 ]
+# Both toggles must preserve the same protections. Smart mode deliberately
+# falls back to the game outside the middle of each set.
+for description, arguments, expected in list(cases):
+    cases.append(("smart " + description, dict(arguments, mode=2, picks=(2, 3)), expected))
+    disabled = dict(arguments, mode=0, route_return=None)
+    cases.append(("off " + description, disabled, (arguments.get("existing_flag", 0), 0)))
+for left in [0, 1, 2, 3, 4, 5, 2**64 - 1]:
+    for right in [0, 1, 2, 3, 4, 5, 2**64 - 1]:
+        eligible = int(1 <= left <= 3 and 1 <= right <= 3)
+        cases.append((f"smart {left} vs {right}", {"mode": 2, "picks": (left, right)}, (eligible, eligible)))
+cases.append(("invalid setting", {"mode": 3, "picks": (1, 2)}, (0, 0)))
 for call_site in call_sites:
     for description, arguments, expected in cases:
         actual = evaluate(call_site, **arguments)

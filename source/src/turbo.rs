@@ -3,7 +3,7 @@ use mod_api_stable::{StableServerCtx, StableServerExtension};
 use std::arch::global_asm;
 use std::ffi::c_void;
 use std::fs::{self, OpenOptions};
-use std::io::{ErrorKind, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::ptr;
 use std::slice;
@@ -166,15 +166,10 @@ unsafe fn install() -> Result<(), &'static str> {
 pub(crate) fn configure(executable: &Path) {
     let Some(directory) = executable.parent() else { return };
     let config = directory.join("mods").join(crate::MOD_ID).join("turbo.txt");
-    match fs::read_to_string(config) {
-        Ok(text) => match text.trim_start_matches('\u{feff}').trim() {
-            "off" => {}
-            "on" => { STATUS.get_or_init(|| unsafe { install() }); }
-            _ => { let _ = STATUS.set(Err("Set turbo.txt to on or off.")); }
-        },
-        Err(error) if error.kind() == ErrorKind::NotFound => {}
-        Err(_) => { let _ = STATUS.set(Err("Could not read turbo.txt.")); }
-    }
+    STATUS.get_or_init(|| {
+        crate::settings::load(config)?;
+        unsafe { install() }
+    });
 }
 
 pub(crate) fn status() -> Option<Result<(), &'static str>> {
@@ -205,6 +200,12 @@ fn write_count(message: &str) {
 
 impl StableServerExtension for DraftCounter {
     fn on_server_start(&self, _ctx: &mut StableServerCtx<'_>) {
+        if matches!(crate::settings::mode(), crate::settings::Mode::Days) {
+            if let Ok(mut state) = self.0.lock() {
+                *state = None;
+            }
+            return;
+        }
         if let Ok(mut start) = self.0.lock() {
             let count = TFM2_TURBO_DRAFT_JOBS.load(Ordering::Relaxed);
             *start = Some(CounterReport {

@@ -11,14 +11,21 @@ if exist "%turboFile%" (
 )
 echo.
 echo 1. Turbo on - random legal picks
-echo 2. Turbo off - normal AI drafts
+echo 2. Faster Days - normal AI drafts
+echo 3. Smart Turbo - strategic opening, random legal picks later
 echo.
 set "answer="
-set /p "answer=Choose 1 or 2, or press Enter to cancel: "
+set /p "answer=Choose 1, 2 or 3, or press Enter to cancel: "
 setlocal EnableDelayedExpansion
 if "!answer!"=="1" goto turboOn
 if "!answer!"=="2" goto turboOff
+if "!answer!"=="3" goto turboSmart
 exit /b 0
+
+:turboSmart
+endlocal
+set "mode=smart"
+goto save
 
 :turboOn
 endlocal

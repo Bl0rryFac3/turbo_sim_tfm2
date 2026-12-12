@@ -4,11 +4,30 @@
 .p2align 4
 .globl tfm2_faster_days_draft
 tfm2_faster_days_draft:
+    movzx eax, byte ptr [rip + TFM2_TURBO_MODE]
+    test al, al
+    je .Loriginal
     cmp qword ptr [rdx], 3
     jne .Loriginal
     cmp byte ptr [rdx + 0x26b], 0
     jne .Loriginal
+    cmp al, 1
+    je .Lcheck_match
+    cmp al, 2
+    jne .Loriginal
+    // Smart Turbo keeps the opening and closing decisions with the AI.
+    // These two per-set pick lengths come from the 0.8.0 draft job.
+    // Only use the shortcut when both teams have one to three picks.
+    mov rax, [rdx + 0x88]
+    dec rax
+    cmp rax, 2
+    ja .Loriginal
+    mov rax, [rdx + 0xa0]
+    dec rax
+    cmp rax, 2
+    ja .Loriginal
 
+.Lcheck_match:
     // Game database and server state remain on the handler's stack.
     mov r10, [rbp + 0x23e18]
     test r10, r10

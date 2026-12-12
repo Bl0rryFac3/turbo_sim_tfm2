@@ -4,7 +4,10 @@ use mod_api_stable::{declare_stable_mod, GameVersionV1, LogLevel, StableHost, St
 mod turbo;
 
 #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
-mod unit_lookup;
+mod settings;
+
+#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+mod simulation;
 
 const MOD_ID: &str = "Turbo_Sim";
 const SUPPORTED_VERSION: GameVersionV1 = GameVersionV1 {
@@ -31,7 +34,8 @@ fn init(host: &StableHost) -> StableMod {
     if let Some(result) = turbo::status() {
         match result {
             Ok(()) => {
-                host.log(LogLevel::Info, "Turbo Sim is active for eligible AI-only drafts in Simple mode.");
+                host.log(LogLevel::Info, settings::mode().label());
+                module.set_extension(settings::Menu::default());
                 module.set_server_extension(turbo::DraftCounter::default());
             }
             Err(reason) => host.log(LogLevel::Warn, &format!("Turbo Sim kept its original speed mode. Turbo: {reason}")),
@@ -214,8 +218,12 @@ mod platform {
         verify_executable(&executable)?;
         // The game loads code mods during startup. The instruction replacement is in memory only.
         unsafe { patch_loaded_image()? };
-        match super::unit_lookup::install() {
+        match super::simulation::install_lookup() {
             Ok(()) => host.log(super::LogLevel::Info, "Indexed unit lookup is active at all simulation intensities."),
+            Err(reason) => host.log(super::LogLevel::Warn, reason),
+        }
+        match super::simulation::install_sqrt() {
+            Ok(()) => host.log(super::LogLevel::Info, "Exact integer square root optimization is active."),
             Err(reason) => host.log(super::LogLevel::Warn, reason),
         }
         super::turbo::configure(&executable);
