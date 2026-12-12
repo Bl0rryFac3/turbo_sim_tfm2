@@ -34,6 +34,9 @@ fn init(host: &StableHost) -> StableMod {
     if let Some(result) = turbo::status() {
         match result {
             Ok(()) => {
+                if settings::invalid_file() {
+                    host.log(LogLevel::Warn, "Invalid turbo.txt. Using Faster Days. Select a mode on the title screen to save a valid setting.");
+                }
                 host.log(LogLevel::Info, settings::mode().label());
                 module.set_extension(settings::Menu::default());
                 module.set_server_extension(turbo::DraftCounter::default());
@@ -220,6 +223,10 @@ mod platform {
         unsafe { patch_loaded_image()? };
         match super::simulation::install_lookup() {
             Ok(()) => host.log(super::LogLevel::Info, "Indexed unit lookup is active at all simulation intensities."),
+            Err(reason) => host.log(super::LogLevel::Warn, reason),
+        }
+        match super::simulation::install_unit_id() {
+            Ok(()) => host.log(super::LogLevel::Info, "Unit ID lookup is active at all simulation intensities."),
             Err(reason) => host.log(super::LogLevel::Warn, reason),
         }
         match super::simulation::install_sqrt() {

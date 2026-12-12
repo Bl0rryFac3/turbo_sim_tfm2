@@ -1,0 +1,45 @@
+Turbo Sim 1.2.0  |  Teamfight Manager 2 0.8.0  |  Windows x64
+
+INSTALL OR UPDATE
+1. Close the game and back up your career saves. If upgrading, note your
+   current draft mode. Move older Turbo Sim and Faster Days folders out of
+   the game's mods folder. Keep the old files until you verify your saves.
+2. Extract the ZIP. Copy the whole Turbo_Sim folder into the game's mods
+   folder. Check that mods/Turbo_Sim/Turbo_Sim.dll exists.
+3. Enable Turbo Sim in the game's Mods menu and restart the game.
+4. Click Turbo Sim on the title screen or press F8 to select a mode
+   before loading a career. The selection is saved automatically.
+5. Older saves may show a mod version warning. Check the listed changes,
+   test a copy first and keep the other mods used by your save installed.
+
+SIMPLE SIMULATION
+Faster Days is the default. Background drafts use normal AI decisions.
+Smart Turbo randomizes legal choices while both sides have 1 to 3 picks.
+Full Turbo randomizes legal choices throughout eligible background drafts.
+
+Each setting includes Faster Days for eligible AI matches. Player-team and
+fully simulated Reporter fixtures keep normal drafts. The game applies bans
+and Fearless rules. Random choices can change results, standings and how
+long a match lasts. Choose Faster Days if you want normal AI decisions.
+
+NORMAL AND DETAILED
+The draft selector only affects Simple. Normal (Moderate) and Detailed keep
+normal drafting and simulation detail. All modes use faster unit lookups
+and exact integer math. Calendar times depend on the save and the matches.
+
+ALTERNATIVE CONTROLS
+With the game closed, run Set Turbo.cmd or edit turbo.txt. Use off for
+Faster Days, smart for Smart Turbo, or on for Full Turbo. Keep enabled.txt
+set to on. An invalid draft setting defaults to Faster Days. Press F8 on
+the title screen to repair it. If a change cannot be saved, check that the
+installed folder is writable.
+
+DISABLE OR REMOVE
+Close the game. Set enabled.txt to off to disable all Turbo Sim changes, or
+move the Turbo_Sim folder out of mods. Restart. The mod does not rewrite
+the game executable. Removing it cannot undo matches already played.
+
+COMPATIBILITY
+Only the verified 0.8.0 Windows x64 executable is supported. An update to
+the game may require a new build. Tested in single-player under Wine with
+MLBB Heroes. No other mod is required. Multiplayer has not been verified.

@@ -10,9 +10,9 @@ if exist "%turboFile%" (
     echo No turbo.txt found. Turbo is off.
 )
 echo.
-echo 1. Turbo on - random legal picks
+echo 1. Full Turbo - random legal choices throughout eligible drafts
 echo 2. Faster Days - normal AI drafts
-echo 3. Smart Turbo - strategic opening, random legal picks later
+echo 3. Smart Turbo - random legal choices only in the middle
 echo.
 set "answer="
 set /p "answer=Choose 1, 2 or 3, or press Enter to cancel: "
@@ -49,6 +49,6 @@ if not "!saved!"=="!mode!" (
     pause
     exit /b 1
 )
-echo Turbo set to %mode%. Restart the game to apply.
+echo Saved turbo.txt with %mode%. Restart the game to apply.
 pause
 exit /b 0

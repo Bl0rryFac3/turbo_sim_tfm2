@@ -1,0 +1,61 @@
+"""Verify an installable ZIP against this source tree and the supported game.
+
+Run on Linux with pefile, Unicorn and GNU binutils. No game is launched.
+"""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import tomllib
+from zipfile import ZipFile
+
+if not __debug__:
+    raise SystemExit("Run with Python assertions enabled.")
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("game", type=Path, help="TeamfightManager2.exe")
+parser.add_argument("archive", type=Path, help="Installable Turbo Sim ZIP")
+args = parser.parse_args()
+scripts = Path(__file__).resolve().parent
+source = scripts.parent
+folder = source.parent / "mod" / "Turbo_Sim"
+manifest = json.loads((folder / "mod.mod_info").read_text(encoding="utf-8"))
+version = tomllib.loads((source / "Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
+assert manifest["id"] == manifest["mod_id"] == "Turbo_Sim"
+assert manifest["version"] == version
+names = (
+    "mod.mod_info", "Set Turbo.cmd", "enabled.txt", "turbo.txt",
+    "INSTALL.txt", "INSTALL-KO.txt", "Turbo_Sim.dll",
+)
+
+with TemporaryDirectory() as tmp:
+    with ZipFile(args.archive) as archive:
+        assert sorted(archive.namelist()) == sorted("Turbo_Sim/" + n for n in names)
+        assert archive.testzip() is None
+        for name in names[:-1]:
+            raw = archive.read("Turbo_Sim/" + name)
+            text = raw.decode("utf-8-sig").replace("\r\n", "\n")
+            assert text == (folder / name).read_text(encoding="utf-8-sig"), name
+            if name == "Set Turbo.cmd":
+                assert b"\r\n" in raw and b"\n" not in raw.replace(b"\r\n", b"")
+        assert archive.read("Turbo_Sim/enabled.txt").strip() == b"on"
+        assert archive.read("Turbo_Sim/turbo.txt").strip() == b"off"
+        dll = Path(tmp) / "Turbo_Sim.dll"
+        content = archive.read("Turbo_Sim/Turbo_Sim.dll")
+        dll.write_bytes(content)
+    assert ("Turbo Sim " + version + " server started").encode() in content
+    import pefile
+    image = pefile.PE(data=content, fast_load=True)
+    assert image.FILE_HEADER.Machine == pefile.MACHINE_TYPE["IMAGE_FILE_MACHINE_AMD64"]
+    assert image.is_dll()
+    for check in ("branch", "draft_pool", "draft_relay", "unit_lookup", "unit_id", "integer_sqrt"):
+        cmd = [sys.executable, str(scripts / f"check_{check}.py"), str(args.game)]
+        if check in ("unit_lookup", "unit_id", "integer_sqrt"):
+            cmd.append(str(dll))
+        subprocess.run(cmd, check=True)
+    print(f"PASS Turbo Sim {version}, Windows x64")
+    print("DLL SHA-256", hashlib.sha256(content).hexdigest())
+    print("ZIP SHA-256", hashlib.sha256(args.archive.read_bytes()).hexdigest())

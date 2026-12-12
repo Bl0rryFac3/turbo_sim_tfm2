@@ -1,0 +1,88 @@
+"""Compare the Windows 0.8.0 ID lookup, the packaged DLL, and a Python model."""
+from hashlib import sha256
+from pathlib import Path
+import random
+import struct
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+
+import pefile
+from unicorn import Uc, UC_ARCH_X86, UC_MODE_64, UC_PROT_READ, UC_PROT_EXEC
+from unicorn.x86_const import (
+    UC_X86_REG_RAX, UC_X86_REG_RCX, UC_X86_REG_RDX, UC_X86_REG_R8,
+    UC_X86_REG_RIP, UC_X86_REG_RSP, UC_X86_REG_EFLAGS,
+)
+
+if len(sys.argv) != 3:
+    raise SystemExit("Usage: python check_unit_id.py <TeamfightManager2.exe> <Turbo_Sim.dll>")
+game = Path(sys.argv[1]).read_bytes()
+assert sha256(game).hexdigest() == "7aa5b1308f7527b7de09196ef351a5552546084d93130f5af46eb0f6f779c794"
+pe = pefile.PE(data=game, fast_load=True)
+dll = Path(sys.argv[2]).read_bytes()
+site, size, length = 0x1c06760, 72, 99
+stock = pe.get_data(site, length)
+source = Path(__file__).resolve().parents[1] / "src/unit_id.s"
+with TemporaryDirectory() as temp:
+    obj, binary = Path(temp) / "unit.o", Path(temp) / "unit.bin"
+    text = source.read_text().replace('.section .rdata,"dr"', '.text')
+    subprocess.run(["as", "--64", "-o", obj, "-"], input=".intel_syntax noprefix\n" + text,
+                   text=True, check=True)
+    subprocess.run(["objcopy", "-O", "binary", "-j", ".text", obj, binary], check=True)
+    code = binary.read_bytes()
+assert len(code) == size and dll.count(code) == 1
+assert dll.count(stock[:size]) >= 1
+
+context, table, units = 0x100000, 0x200000, 0x300000
+stack, done = 0x410008, 0x420000
+empty = 0xffffffff
+mask = (1 << 64) - 1
+vm = Uc(UC_ARCH_X86, UC_MODE_64)
+vm.mem_map(site & ~4095, 4096, UC_PROT_READ | UC_PROT_EXEC)
+vm.mem_map(context, 4096, UC_PROT_READ)
+vm.mem_map(table, 4096, UC_PROT_READ)
+vm.mem_map(stack & ~4095, 4096, UC_PROT_READ)
+vm.mem_write(stack, struct.pack("<Q", done))
+rng = random.Random(120)
+cases = []
+for size_hint in (0, 1, 2, 14, 64, 255, 1024):
+    for count in (0, 1, 9, 255, 2**32):
+        for index in (0, 1, 8, 254, empty - 1, empty):
+            for key in (0, max(size_hint - 1, 0), size_hint, size_hint + 1, 2**63, mask):
+                for special, present in ((key, True), (key, False), (key ^ 1, True)):
+                    cases.append((size_hint, key, count, index, special, present))
+for _ in range(2048):
+    size_hint = rng.randrange(1, 1025)
+    cases.append((size_hint, rng.randrange(size_hint + 3), rng.randrange(256),
+                  rng.randrange(256), rng.randrange(size_hint + 3), True))
+
+
+def run(routine):
+    vm.mem_write(site, routine)
+    vm.ctl_flush_tb()
+    for capacity, key, count, index, special, present in cases:
+        # An out-of-range key must not cause a read through the sparse pointer.
+        vm.mem_write(context + 0x800, struct.pack("<QQQQQ", units, count, 0,
+                     table if key < capacity else 0, capacity))
+        vm.mem_write(context + 0x70, struct.pack("<I", 0 if present else empty))
+        vm.mem_write(context + 0x6b0, struct.pack("<Q", special))
+        if key < capacity:
+            vm.mem_write(table + key * 4, struct.pack("<I", index))
+        for reg, val in ((UC_X86_REG_RCX, context), (UC_X86_REG_RDX, key),
+                         (UC_X86_REG_R8, mask), (UC_X86_REG_RSP, stack)):
+            vm.reg_write(reg, val)
+        vm.emu_start(site, done, count=40)
+        assert vm.reg_read(UC_X86_REG_RIP) == done
+        assert vm.reg_read(UC_X86_REG_RSP) == stack + 8
+        assert vm.reg_read(UC_X86_REG_RCX) == context and vm.reg_read(UC_X86_REG_RDX) == key
+        value = vm.reg_read(UC_X86_REG_RAX)
+        expected = context + 0x70 if present and special == key else 0
+        if key < capacity and index != empty and index < count:
+            expected = units + index * 0x788
+        assert value == expected, (key, index, count, expected, value)
+        yield value, vm.reg_read(UC_X86_REG_R8), vm.reg_read(UC_X86_REG_EFLAGS)
+
+
+original = list(run(stock))
+assert original == list(run(code + stock[size:]))
+print(f"PASS {len(cases)} unit ID lookups, missing IDs and special-unit fallbacks")
