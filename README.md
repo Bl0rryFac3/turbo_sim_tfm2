@@ -4,6 +4,27 @@ For **Teamfight Manager 2 0.8.0 · Windows x64**. Turbo Sim speeds up eligible c
 
 [English setup](mod/Turbo_Sim/INSTALL.txt) · [한국어 설치 안내](mod/Turbo_Sim/INSTALL-KO.txt) · [In-game results for all four careers](source/verification/in-game-1.3.0.md)
 
+## Screenshots
+
+Select an image to see it at full size. On a fresh install, click **Display profile** once on the title screen to try Profile B with Live and Adaptive.
+
+| 1 · Clickable title controls | 2 · Live dashboard and Adaptive FPS |
+| --- | --- |
+| [![Turbo Sim title controls with Profile B, Smart Turbo, Live dashboard and Adaptive selected](docs/screenshots/v1.3.0/01-title-controls.png)](docs/screenshots/v1.3.0/01-title-controls.png) | [![The Live dashboard shows four matches pending, Adaptive at 5 FPS and 91 fast picks and bans](docs/screenshots/v1.3.0/02-live-dashboard.png)](docs/screenshots/v1.3.0/02-live-dashboard.png) |
+| **3 · End-of-advance summary** | **4 · Keep game replays** |
+| [![The summary at the bottom of the Coach screen shows 18 matches finished in 34.4 seconds](docs/screenshots/v1.3.0/03-advance-summary.png)](docs/screenshots/v1.3.0/03-advance-summary.png) | [![Keep game replays is active and the draft preference is saved for Fast mode](docs/screenshots/v1.3.0/04-keep-replays.png)](docs/screenshots/v1.3.0/04-keep-replays.png) |
+
+The dashboard and summary show the same Coach advance. At 70% progress, four matches were still running. When the game returned control, the summary showed 18 completed matches across all teams.
+
+<details>
+<summary>한국어 설정 화면 · Korean title controls</summary>
+
+[![한국어 타이틀 화면의 터보 시뮬레이션 설정](docs/screenshots/v1.3.0/05-korean-controls.png)](docs/screenshots/v1.3.0/05-korean-controls.png)
+
+게임 언어가 한국어이면 터보 시뮬레이션 설정과 대시보드도 한국어로 표시됩니다.
+
+</details>
+
 ## Install or update
 
 1. Close the game and back up your saves. Note your current mode. Move older Turbo Sim and Faster Days folders outside `mods`.
