@@ -11,7 +11,7 @@ const MAX_FIXTURES: usize = 192;
 const DAYS: u32 = 7;
 const MAX_SCAN: Duration = Duration::from_millis(32);
 
-fn day(stamp: Stamp) -> Option<u32> {
+pub(crate) fn day(stamp: Stamp) -> Option<u32> {
     if !valid(&stamp) {
         return None;
     }
@@ -185,27 +185,44 @@ impl Schedule {
 pub(crate) enum Report {
     #[default]
     New,
-    Open(Stamp, Schedule),
+    Open(Stamp, Schedule, Option<usize>),
     Ready(Stamp, usize),
     Hidden,
 }
 impl Report {
-    // Called only on a fresh clock check. Stop at the first pending fixture.
-    // Never trust this fast check alone. The final snapshot validates every ID.
-    pub(crate) fn waiting(&self, end: Stamp, mut get: impl FnMut(usize) -> Option<String>) -> bool {
-        let Self::Open(_, initial) = self else {
+    // On the next clock check, try the last unfinished fixture first. The
+    // cursor never caches scores. If it clears, recheck all other fixtures,
+    // including earlier ones, before taking the full validation snapshot.
+    pub(crate) fn waiting(
+        &mut self,
+        end: Stamp,
+        mut get: impl FnMut(usize) -> Option<String>,
+    ) -> bool {
+        let Self::Open(_, initial, pending) = self else {
             return false;
         };
-        initial
-            .rows
-            .iter()
-            .filter(|row| row.at.0 <= end && row.status != State::End)
-            .any(|row| {
-                get(row.id)
+        let mut missing = |row: &Fixture| {
+            row.at.0 <= end
+                && row.status != State::End
+                && get(row.id)
                     .as_deref()
                     .and_then(state)
                     .is_none_or(|current| row.unresolved(end, current))
-            })
+        };
+        if pending
+            .and_then(|i| initial.rows.get(i))
+            .is_some_and(&mut missing)
+        {
+            return true;
+        }
+        let last = pending.take();
+        *pending = initial
+            .rows
+            .iter()
+            .enumerate()
+            .find(|(i, row)| Some(*i) != last && missing(row))
+            .map(|(i, _)| i);
+        pending.is_some()
     }
 
     pub(crate) fn observe(
@@ -217,10 +234,10 @@ impl Report {
         match self {
             Self::New => {
                 *self = start
-                    .and_then(|s| capture(s).map(|data| Self::Open(s, data)))
+                    .and_then(|s| capture(s).map(|data| Self::Open(s, data, None)))
                     .unwrap_or(Self::Hidden);
             }
-            Self::Open(s, initial) => {
+            Self::Open(s, initial, _) => {
                 let Some(stop) = end else { return };
                 let valid_span = stop > *s
                     && day(*s)
@@ -388,7 +405,7 @@ mod tests {
         assert_eq!(first.completed(&partial, late), None);
         assert_eq!(first.completed(&running, late), None);
         assert_eq!(first.completed(&running, END), Some(1));
-        let mut report = Report::Open(START, first);
+        let mut report = Report::Open(START, first, None);
         assert!(report.waiting(late, |_| None));
         assert!(report.waiting(late, |id| Some(
             if id == 0 { FINISHED } else { r#""Wait""# }.into()
@@ -414,5 +431,34 @@ mod tests {
         r.observe(Some(START), None, |_| None);
         r.observe(Some(START), Some(END), |_| panic!());
         assert_eq!(r.count(), None);
+    }
+
+    #[test]
+    fn late_fixture_is_polled_first_and_earlier_changes_still_block() {
+        let rows = (0..24).map(|id| row(id, State::Wait)).collect();
+        let mut report = Report::Open(START, snap(rows), None);
+        let mut calls = 0;
+        for _ in 0..12 {
+            assert!(report.waiting(END, |id| {
+                calls += 1;
+                (id != 23).then(|| FINISHED.into())
+            }));
+        }
+        assert_eq!(calls, 35);
+        assert!(report.waiting(END, |id| (id != 2).then(|| FINISHED.into())));
+        assert_eq!(report.count(), None);
+        assert!(!report.waiting(END, |_| Some(FINISHED.into())));
+        // A late schedule change must still prevent the result being shown.
+        report.observe(Some(START), Some(END), |_| {
+            Some(snap(vec![row(2, State::End)]))
+        });
+        assert_eq!(report.count(), None);
+    }
+
+    #[test]
+    fn shortened_interval_does_not_wait_for_future_fixture() {
+        let mut report = Report::Open(START, snap(vec![row(0, State::Wait)]), None);
+        assert!(report.waiting(END, |_| None));
+        assert!(!report.waiting((2026, 2, 5, 23, 50), |_| panic!("future record")));
     }
 }

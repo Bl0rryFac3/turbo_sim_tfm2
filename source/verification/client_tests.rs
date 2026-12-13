@@ -7,6 +7,8 @@ mod adaptive;
 mod calendar;
 #[path = "../src/dashboard.rs"]
 mod dashboard;
+#[path = "../src/guide.rs"]
+mod guide;
 #[path = "../src/advance_time.rs"]
 mod advance_time;
 mod match_report {

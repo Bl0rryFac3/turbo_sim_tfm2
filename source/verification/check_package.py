@@ -27,7 +27,7 @@ version = tomllib.loads((source / "Cargo.toml").read_text(encoding="utf-8"))["pa
 assert manifest["id"] == manifest["mod_id"] == "Turbo_Sim"
 assert manifest["version"] == version
 names = (
-    "mod.mod_info", "Set Turbo.cmd", "enabled.txt", "turbo.txt",
+    "mod.mod_info", "Set Turbo.cmd", "target.txt", "enabled.txt", "turbo.txt",
     "replays.txt", "stats.txt", "stats_b.txt", "profile.txt", "wait_fps_b.txt", "wait_fps.txt", "INSTALL.txt", "INSTALL-KO.txt", "Turbo_Sim.dll",
 )
 
@@ -41,6 +41,7 @@ with TemporaryDirectory() as tmp:
             assert text == (folder / name).read_text(encoding="utf-8-sig"), name
             if name == "Set Turbo.cmd":
                 assert b"\r\n" in raw and b"\n" not in raw.replace(b"\r\n", b"")
+        assert archive.read("Turbo_Sim/target.txt").strip() == b"home"
         assert archive.read("Turbo_Sim/enabled.txt").strip() == b"on"
         assert archive.read("Turbo_Sim/turbo.txt").strip() == b"off"
         assert archive.read("Turbo_Sim/stats.txt").strip() == b"off"

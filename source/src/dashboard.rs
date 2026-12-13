@@ -9,12 +9,14 @@ pub(crate) enum View {
     Off,
     Timer,
     Live,
+    Guide,
 }
 impl View {
     pub fn parse(value: &str) -> Self {
         match value.trim_start_matches('\u{feff}').trim() {
             "on" => Self::Timer,
             "live" => Self::Live,
+            "guide" => Self::Guide,
             _ => Self::Off,
         }
     }
@@ -22,7 +24,8 @@ impl View {
         match self {
             Self::Off => Self::Timer,
             Self::Timer => Self::Live,
-            Self::Live => Self::Off,
+            Self::Live => Self::Guide,
+            Self::Guide => Self::Off,
         }
     }
     pub fn setting(self) -> &'static str {
@@ -30,7 +33,37 @@ impl View {
             Self::Off => "off\n",
             Self::Timer => "on\n",
             Self::Live => "live\n",
+            Self::Guide => "guide\n",
         }
+    }
+}
+
+/// Experimental, client only. The weekly calendar has no explicit match-wait
+/// signal. A stationary partial bar is evidence of a visual pause only.
+/// Never use this for a game-time decision, or for a match completion count.
+#[derive(Default)]
+pub(crate) struct WeeklyBar {
+    sample: Option<(u32, u32, Instant, Instant)>,
+}
+impl WeeklyBar {
+    pub fn paused(&mut self, now: Instant, widths: Option<(f32, f32)>) -> bool {
+        let prior = self.sample.take();
+        let Some((part, total)) = widths.filter(|&(p, w)| {
+            p.is_finite() && w.is_finite() && w >= 32.0 && p >= 1.0 && p <= w - 1.0
+        }) else {
+            return false;
+        };
+        let key = (part.to_bits(), total.to_bits());
+        let start = match prior {
+            Some((p, w, start, last))
+                if (p, w) == key && now >= last && now - last <= Duration::from_millis(750) =>
+            {
+                start
+            }
+            _ => now,
+        };
+        self.sample = Some((key.0, key.1, start, now));
+        now - start >= Duration::from_millis(1500)
     }
 }
 
@@ -40,6 +73,8 @@ pub(crate) struct Dashboard {
     date: crate::advance_time::AdvanceTime,
     results: crate::match_report::Report,
     governor: Governor,
+    pub weekly_bar: WeeklyBar,
+    guide: crate::guide::Guide,
     last_frame: Option<Instant>,
     deadline: Option<Instant>,
     wait: Duration,
@@ -79,8 +114,28 @@ impl Dashboard {
                     return;
                 }
             }
-            self.results.observe(self.date.start, self.date.end, capture);
+            self.results
+                .observe(self.date.start, self.date.end, capture);
         }
+    }
+    pub fn observe_guide(
+        &mut self,
+        now: Instant,
+        target: crate::guide::Target,
+        ko: bool,
+        agenda: impl FnOnce() -> Option<String>,
+        panel: impl FnOnce() -> Option<(crate::guide::Reading, bool)>,
+    ) {
+        self.guide.observe(
+            now,
+            matches!(self.clock, Clock::Running(_)),
+            self.date.start,
+            self.date.end,
+            target,
+            ko,
+            agenda,
+            panel,
+        );
     }
     pub fn slept(&mut self) {
         self.deadline = Some(Instant::now());
@@ -141,7 +196,7 @@ impl Dashboard {
         let cap = match policy {
             Policy::Fixed => Cap::Strong,
             Policy::Default => Cap::Off,
-            Policy::Adaptive => {
+            Policy::Adaptive | Policy::Weekly => {
                 self.governor.tick(now, cpus, measure);
                 self.governor.cap()
             }
@@ -149,7 +204,7 @@ impl Dashboard {
         self.limited = cap != Cap::Off;
         self.last_frame = Some(now);
         let previous = self.deadline.replace(now);
-        let period = if policy == Policy::Adaptive && cap == Cap::Strong {
+        let period = if matches!(policy, Policy::Adaptive | Policy::Weekly) && cap == Cap::Strong {
             Duration::from_millis(200)
         } else {
             cap.period()
@@ -190,21 +245,46 @@ mod ui {
                 return;
             };
             let tr = |en: &'static str, kr: &'static str| if ko { kr } else { en };
+            let bar_check = self.weekly && policy == Policy::Weekly;
             let elapsed = time(t);
             let wait = time((self.wait.as_millis() / 100) as u64);
             let cap = time((self.capped.as_millis() / 100) as u64);
+            if view == View::Guide {
+                if let Some((text, warn)) = &self.guide.line {
+                    // Keep native progress, Stop and Home actions clear.
+                    let y = if !running {
+                        951.
+                    } else if self.weekly {
+                        731.
+                    } else {
+                        256.
+                    };
+                    ctx.draw_rect("UI", 520., y, 880., 48., 100000, 9., 0x101a28ff);
+                    label(
+                        ctx,
+                        text,
+                        (530., y, 860., 48.),
+                        21.,
+                        if *warn { 0xffce78ff } else { WHITE },
+                    );
+                }
+            }
             if !running || view == View::Timer {
                 let title = if running {
                     tr("Advancing", "날짜 진행 중")
                 } else {
                     tr("Last advance", "날짜 진행 소요 시간")
                 };
-                let (text, w) = if view == View::Live {
+                let (text, w) = if matches!(view, View::Live | View::Guide) {
                     if let Some(date) = self.date.label() {
                         let times = format!(
                             "{}  {elapsed}    /    {}  {wait}    /    {}  {cap}",
                             tr("Elapsed", "경과 시간"),
-                            tr("Match wait", "경기 대기"),
+                            if bar_check {
+                                tr("Bar pause", "진행 바 정지")
+                            } else {
+                                tr("Match wait", "경기 대기")
+                            },
                             tr("FPS cap", "FPS 제한"),
                         );
                         if let Some(n) = self.results.count() {
@@ -221,7 +301,11 @@ mod ui {
                         (
                             format!(
                                 "{title}   {elapsed}     /     {}   {wait}     /     {}   {cap}",
-                                tr("Match wait", "경기 대기"),
+                                if bar_check {
+                                    tr("Bar pause", "진행 바 정지")
+                                } else {
+                                    tr("Match wait", "경기 대기")
+                                },
                                 tr("FPS cap time", "FPS 제한 시간")
                             ),
                             900.,
@@ -237,7 +321,9 @@ mod ui {
                 return;
             }
             let waiting = self.last_frame.is_some();
-            let phase = if waiting {
+            let phase = if self.weekly && waiting {
+                tr("Weekly bar paused", "주간 진행 바 정지").to_owned()
+            } else if waiting {
                 let mut s = tr("Waiting for matches", "다른 경기 계산 중").to_owned();
                 if let Some(n) = self.pending {
                     s += &format!("   ·   {n}{}", tr("", "경기"));
@@ -251,8 +337,8 @@ mod ui {
                 }
                 .to_owned()
             };
+            let policy = policy.effective(self.weekly);
             let mode = match (policy, self.limited, waiting) {
-                _ if self.weekly => tr("Default FPS", "기본 FPS"),
                 (Policy::Adaptive, true, _) if self.governor.cap() == Cap::Gentle => {
                     tr("Adaptive   ·   12 FPS", "자동 조절   ·   12 FPS")
                 }
@@ -280,7 +366,14 @@ mod ui {
             ctx.draw_rect("UI", 542., y + 57., 836., 1., 100001, 0., 0x3a485dff);
             for (i, (title, value)) in [
                 (tr("Elapsed", "경과 시간"), elapsed),
-                (tr("Waiting", "경기 대기"), wait),
+                (
+                    if bar_check {
+                        tr("Bar pause", "진행 바 정지")
+                    } else {
+                        tr("Waiting", "경기 대기")
+                    },
+                    wait,
+                ),
                 (tr("FPS cap time", "FPS 제한 시간"), cap),
                 (
                     tr("Fast picks/bans", "빠른 밴픽 횟수"),
@@ -339,11 +432,79 @@ mod ui {
 mod tests {
     use super::*;
     #[test]
+    fn weekly_requires_continuous_stillness_and_resets_on_progress() {
+        let mut bar = WeeklyBar::default();
+        let t = Instant::now();
+        let mut step = |ms, n| bar.paused(t + Duration::from_millis(ms), Some((n, 1872.0)));
+        for i in 0..6 {
+            assert!(!step(i * 250, 1497.6001));
+        }
+        assert!(step(1500, 1497.6001));
+        assert!(!step(1600, 1497.61));
+        assert!(!step(2700, 1497.61));
+        assert!(!step(3200, 1497.61));
+        assert!(!step(3700, 1497.61));
+        assert!(step(4200, 1497.61));
+        assert!(!step(4300, 1872.0));
+    }
+    #[test]
+    fn invalid_or_missing_weekly_progress_never_starts_a_wait() {
+        let mut bar = WeeklyBar::default();
+        let t = Instant::now();
+        for invalid in [
+            None,
+            Some((0., 100.)),
+            Some((100., 100.)),
+            Some((103., 100.)),
+            Some((f32::NAN, 100.)),
+            Some((50., f32::INFINITY)),
+            Some((1., 5.)),
+        ] {
+            for i in 0..10 {
+                assert!(!bar.paused(t + Duration::from_millis(300 * i), invalid));
+            }
+        }
+        for i in 0..10 {
+            assert!(!bar.paused(
+                t + Duration::from_millis(300 * i),
+                Some((50., 100. + i as f32))
+            ));
+        }
+    }
+    #[test]
+    fn weekly_releases_on_motion_even_at_high_load() {
+        let mut d = Dashboard::default();
+        let t = Instant::now();
+        let mut delayed = false;
+        for i in 0..=61 {
+            let now = t + Duration::from_millis(50 * i);
+            let part = if i < 60 { 120. } else { 121. };
+            let paused = d.weekly_bar.paused(now, Some((part, 640.)));
+            let delay = d.update(
+                now,
+                true,
+                paused,
+                Policy::Weekly.effective(true),
+                4,
+                || Some(i * 200_000),
+                0,
+                || (true, None),
+                true,
+            );
+            if i >= 60 || i < 46 {
+                assert_eq!(delay, Duration::ZERO);
+                assert!(!d.limited);
+            }
+            delayed |= !delay.is_zero();
+        }
+        assert!(delayed);
+    }
+    #[test]
     fn view_and_counts() {
-        for s in ["on", "live", "off"] {
+        for s in ["on", "live", "guide", "off"] {
             let v = View::parse(s);
             assert_eq!(v.setting().trim(), s);
-            assert_eq!(v.next().next().next(), v);
+            assert_eq!(v.next().next().next().next(), v);
         }
         assert_eq!(View::parse("corrupt"), View::Off);
         assert_eq!(number("2경기"), Some(2));

@@ -1,10 +1,31 @@
-# Turbo Sim 1.3.0
+# Turbo Sim 1.5.0
 
-For **Teamfight Manager 2 0.8.0 · Windows x64**. Turbo Sim speeds up eligible calendar advances in Simple and reduces repeated unit lookups and math during matches at all three intensities. It works with the game's roster or a custom roster such as MLBB Heroes.
+[**Download for TFM2 0.8.0 · Windows x64**](https://github.com/Bl0rryFac3/turbo_sim_tfm2/releases/download/v1.5.0/Turbo_Sim-1.5.0-TFM2-0.8.0-Windows-x64.zip) · [Release notes](RELEASE-1.5.0.md) · [English setup](mod/Turbo_Sim/INSTALL.txt) · [한국어 설치 안내](mod/Turbo_Sim/INSTALL-KO.txt)
 
-[English setup](mod/Turbo_Sim/INSTALL.txt) · [한국어 설치 안내](mod/Turbo_Sim/INSTALL-KO.txt) · [In-game results for all four careers](source/verification/in-game-1.3.0.md)
+Turbo Sim speeds up eligible calendar advances in Simple and reduces repeated unit lookups and math during matches at all three intensities. It works with the game's roster or a custom roster such as MLBB Heroes.
 
-## Screenshots
+## New in 1.5.0
+
+**Live + guide** shows the first item under *When You Proceed* at the start of an advance and checks it again when you return. For example, Home might show a 16:30 match before the advance and unread news afterward. The game still controls when you return.
+
+On a fresh install, click **Display profile** once for Profile B, then **Calendar display** once for Live + guide. You can also press **F7**, then **F9** on the title screen.
+
+- **Track a date.** Close the game and replace `home` in `mods/Turbo_Sim/target.txt` with a time such as `2026-02-06 16:30`. This applies to all careers using the guide. Restore `home` to clear the date.
+- **Use Stop manually.** On the centered panel, the guide can turn amber when the day number, weekday and time qualify within the first seven calendar days. Verify the month and year on screen. The game can keep advancing after a click. The weekly strip checks the date only on return.
+- **Read the result.** The summary shows whether control returned before, at or after the reminder once the game clock settles. The guide never starts an advance, answers prompts or stops the game automatically.
+- **Try Adaptive + weekly.** Click Match wait or press **F10** to select it. This optional setting reduces screen refreshes when the weekly progress bar stalls under load. In [24 prototype runs](source/verification/weekly-pacing.md), it reduced software rendering work in 10 of 12 pairs. Only five advances finished faster. Regular Adaptive remains the Profile B default.
+- **Fewer repeated checks.** Live checks the last unfinished fixture first and still verifies the final schedule before reporting how many matches finished.
+
+| Title settings | Reminder during an advance |
+| --- | --- |
+| [![Profile B with Live + guide and Adaptive + weekly](docs/screenshots/v1.5.0/01-guide-settings.png)](docs/screenshots/v1.5.0/01-guide-settings.png) | [![A 16:30 reminder while the game shows 16:20, with Stop available](docs/screenshots/v1.5.0/02-date-reminder.png)](docs/screenshots/v1.5.0/02-date-reminder.png) |
+| **Return summary** | **한국어 알림** |
+| [![The game returned at 16:30 with 18 matches finished](docs/screenshots/v1.5.0/03-return-summary.png)](docs/screenshots/v1.5.0/03-return-summary.png) | [![목표 시각이 지나면 월을 확인하고 직접 멈추라는 알림이 표시됩니다](docs/screenshots/v1.5.0/04-korean-reminder.png)](docs/screenshots/v1.5.0/04-korean-reminder.png) |
+
+**한국어** · 처음 설치한 경우 타이틀 화면에서 F7과 F9를 한 번씩 눌러 ‘실시간 + 안내’를 선택하세요. 알림이 표시되어도 자동으로 멈추지 않습니다. 게임에서 직접 멈추기를 눌러 주세요.
+
+<details>
+<summary>Earlier dashboard and replay examples from 1.3.0</summary>
 
 Select an image to see it at full size. On a fresh install, click **Display profile** once on the title screen to try Profile B with Live and Adaptive.
 
@@ -16,12 +37,7 @@ Select an image to see it at full size. On a fresh install, click **Display prof
 
 The dashboard and summary show the same Coach advance. At 70% progress, four matches were still running. When the game returned control, the summary showed 18 completed matches across all teams.
 
-<details>
-<summary>한국어 설정 화면 · Korean title controls</summary>
-
-[![한국어 타이틀 화면의 터보 시뮬레이션 설정](docs/screenshots/v1.3.0/05-korean-controls.png)](docs/screenshots/v1.3.0/05-korean-controls.png)
-
-게임 언어가 한국어이면 터보 시뮬레이션 설정과 대시보드도 한국어로 표시됩니다.
+[한국어 설정 화면](docs/screenshots/v1.3.0/05-korean-controls.png)
 
 </details>
 
@@ -44,16 +60,18 @@ Click **Display profile** once on a fresh install to try the dashboard and Adapt
 | F6 | Simple replays | Fast (default) or Keep game replays. Restart to apply. |
 | F7 | Display profile | A starts with the display and limit off. B starts with Live and Adaptive. |
 | F8 | Simple AI draft | Faster Days, Smart Turbo, Full Turbo |
-| F9 | Calendar display | Off, Timer, Live dashboard |
-| F10 | Match wait | Default FPS, fixed 8 FPS, Adaptive |
+| F9 | Calendar display | Off, Timer, Live dashboard, Live + guide |
+| F10 | Match wait | Default FPS, fixed 8 FPS, Adaptive, Adaptive + weekly |
 
-F9 and F10 change the selected profile. Profile A uses `stats.txt` and `wait_fps.txt`, B uses `stats_b.txt` and `wait_fps_b.txt`. The files accept `off/on/live` and `off/8/auto` respectively. Keep `profile.txt` at A or B. Restore individual files from the ZIP to reset them. Missing or malformed settings fall back to A, display off or default FPS. The three older draft, timer and refresh files remain compatible. Close the game before copying them over.
+F9 and F10 change the selected profile. Profile A uses `stats.txt` and `wait_fps.txt`, B uses `stats_b.txt` and `wait_fps_b.txt`. The files accept `off/on/live/guide` and `off/8/auto/weekly` respectively. Keep `profile.txt` at A or B. Restore individual files from the ZIP to reset them. Missing or malformed settings fall back to A, display off or default FPS. The three older draft, timer and refresh files remain compatible. Close the game before copying them over.
 
 **Calendar time in the Live summary.** Press F7 on a fresh install to use profile B, or select Live with F9. When an advance ends, the five-second summary can show the in-game date and time alongside elapsed time. The date appears after two matching readings later than the starting clock. Missing, invalid, unchanged or backward readings leave the existing timing summary in place. The date describes the game clock at the end of the interval, including a manual Stop. It cannot predict or schedule a stop. There is no automatic advance, news handling or change to AI decisions.
 
 **Matches finished** appears in the Live summary when two schedule readings agree on the fixtures. It counts scheduled matches that finished during the observed interval, across all teams. A series counts once, even if it took several sets. Practice and solo queue are excluded. The check covers the starting day and six more calendar days. A changed schedule, pending results from earlier fixtures, unavailable data, an over-budget scan or a longer interval hides the count. Timer and Off skip these reads.
 
 **Live dashboard** measures elapsed panel time, time awaiting other matches, the portion under a refresh limit, and fast draft choices observed during the interval. FPS cap time measures how long the limiter was active. It cannot tell you how much time you saved. The game owns its progress bar. The pending count appears when readable. The last three completed or stopped live intervals are held in memory for the current session. No save data or remote service is used. The result stays visible for five seconds.
+
+**Adaptive + weekly** adds one case to Adaptive. It watches the width of the weekly progress bar while it is partially filled. After 1.5 seconds without a change it starts checking load. Movement, missing readings, an empty or full bar or a sampling gap over 750 ms releases the limit. A stationary bar alone cannot tell us what the simulation is doing. “Bar pause” measures the time observed after the threshold. Choose regular Adaptive to keep the weekly strip uncapped.
 
 **Adaptive** samples the game's CPU use and frame intervals during a centered match wait. It observes at least 800 ms before targeting 12 or 5 FPS under pressure. When the game uses at least 75% of the reported CPU capacity and two cores of CPU time for two consecutive samples, Adaptive targets 5 FPS. Already late frames receive no extra delay. Two low-load windows release a CPU-based cap. A separate slow-frame fallback periodically rechecks uncapped frames. Game CPU expresses process CPU time as the equivalent number of busy logical cores, including rendering. Missing CPU data or leaving the wait releases it immediately. Fixed 8 skips the load check. Neither option changes the normal weekly panel, global frame limit, simulation intensity or the AI strategy. Stop remains available. At 5 FPS the screen refreshes about every 200 ms. Visible response can take longer, and the game may still need to finish work. Choose Default FPS to prioritize smoothness.
 
@@ -99,7 +117,7 @@ The 1.2.1 optimizations reduce bookkeeping in Faster Days and shorten the exact 
 
 This version targets **Teamfight Manager 2 0.8.0 for Windows x64**. Game tests used the Windows executable under Wine in single-player with MLBB Heroes. Hardware, active champions, career role, match schedules and draft outcomes all affect elapsed time. The timings do not predict native Windows performance. Multiplayer is unverified.
 
-See the [release notes](RELEASE-1.3.0.md) and [calendar test procedure](source/verification/calendar.md). To run the standalone tests, use a Rust host compiler from the repository root.
+See the [1.5.0 test results](source/verification/in-game-1.5.0.md), [weekly pacing study](source/verification/weekly-pacing.md) and [calendar test procedure](source/verification/calendar.md). To run the standalone tests, use a Rust host compiler from the repository root.
 
 ```sh
 rustc --edition=2021 --test source/verification/client_tests.rs -o turbo-client-tests

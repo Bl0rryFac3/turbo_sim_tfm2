@@ -16,6 +16,8 @@ mod adaptive;
 #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
 mod dashboard;
 #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+mod guide;
+#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
 mod advance_time;
 #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
 mod match_report;

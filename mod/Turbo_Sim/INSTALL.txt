@@ -1,4 +1,4 @@
-Turbo Sim 1.3.0 · Clickable controls  |  Teamfight Manager 2 0.8.0  |  Windows x64
+Turbo Sim 1.5.0 · Calendar guide  |  Teamfight Manager 2 0.8.0  |  Windows x64
 
 MOUSE CONTROLS
 On the main title screen, click anywhere on a row to cycle its setting.
@@ -30,8 +30,8 @@ Keep Faster Days to preserve ordinary AI draft decisions.
 Simple replays    F6     Fast or Keep game replays. Restart to apply.
 Display profile   F7     Switch A and B. A starts with both features off.
 Simple AI draft   F8     Faster Days, Smart Turbo or Full Turbo.
-Calendar display  F9     Off, Timer or Live dashboard for this profile.
-Match wait        F10    Default FPS, fixed 8 FPS or Adaptive.
+Calendar display  F9     Off, Timer, Live dashboard or Live + guide.
+Match wait        F10    Default FPS, fixed 8 FPS, Adaptive or Adaptive + weekly.
 
 To keep local replays, select Keep after restart, then fully close and
 reopen the game. Look for Keep game replays. The draft row now shows
@@ -72,6 +72,28 @@ Fast picks/bans counts shortcut decisions observed during this advance.
 Recent advances lists up to three earlier times in this session. Stopping
 early counts too. A summary stays for five seconds after each advance.
 
+LIVE + GUIDE  |  MANUAL STOP
+On a fresh install, press F7 once and F9 once on the title screen. Look
+for Live + guide. You still start each advance and use the game's Stop.
+With target.txt set to home, the guide shows the first visible Home item
+at the start and checks Home again after you return. A listed match may
+finish before you regain control. Unavailable information stays hidden.
+
+To set a reminder, close the game and replace home in target.txt with
+one date and time in the game, for example 2026-02-06 16:30. Format it
+as YYYY-MM-DD HH:MM. It applies to all careers using Live + guide.
+For the starting day and six more days, the centered panel checks the
+weekday, day number and time. When they match or the time has passed
+on the matching day, the reminder turns amber. Verify the month and year
+yourself. The game only exposes them after the advance. More distant
+goals show a reminder without a live alert until they are in range.
+Stop early if timing matters. The game can keep
+advancing after a click. On the weekly strip, check the result afterward.
+The result compares the settled return clock to your date. No automatic
+stop, decisions or research detection. Restore home to clear the date
+or select another F9 setting on the title screen to hide the guide.
+
+REFRESH SETTINGS
 Adaptive samples the game process during centered match waits. Game CPU
 shows estimated CPU time in cores. For example, 2.5 cores means about 2.5
 seconds of game CPU time per second of elapsed time. This includes rendering.
@@ -79,7 +101,14 @@ Adaptive targets 12 FPS under load and can drop to 5 FPS for heavier
 work. At 5 FPS the wait display refreshes about once every 200 ms.
 Clicking Stop can feel slower. F10 lets you choose fixed 8 FPS or
 Default FPS instead. The limit clears as soon as the match wait ends.
-Late frames get no extra delay. The weekly calendar stays uncapped.
+Late frames get no extra delay. Regular Adaptive leaves weekly advances uncapped.
+
+Adaptive + weekly also checks load when a partially filled weekly bar
+has stayed still for 1.5 seconds. A moving, missing, empty or full bar
+ends the limit. A pause does not tell us why the game is busy. Try
+Profile B and click Match wait once to enable this option. It can reduce
+refresh work. The time saved varies and may be zero. Live now checks
+the last pending match first, then verifies the final schedule as before.
 No setting raises the global FPS limit. For smoothness choose Default FPS.
 Stop can take time while the game finishes pending work. Click once and wait.
 Timing varies with the schedule and the machine. No speedup is guaranteed.
@@ -111,8 +140,8 @@ SETTINGS FILES
 Close the game before editing or restoring settings. For F6 set replays.txt
 to fast or keep. Missing files from older versions default to fast. An
 invalid value uses keep. profile.txt selects A or B. A uses stats.txt and
-wait_fps.txt. B uses stats_b.txt and wait_fps_b.txt. Use off, on or live
-for F9 and off, 8 or auto for F10. Restore original files to reset them.
+wait_fps.txt. B uses stats_b.txt and wait_fps_b.txt. Use off, on, live or guide
+for F9 and off, 8, auto or weekly for F10. Restore original files to reset them.
 
 ALTERNATIVE CONTROLS
 With the game closed, run Set Turbo.cmd or edit turbo.txt. Use off for

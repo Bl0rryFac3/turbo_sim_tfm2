@@ -28,7 +28,7 @@ Test every row at its center, on its key badge and by its value. Each action sho
 ## Profiles and live display
 
 1. On a fresh install, switch to B with F7. Check Live and Adaptive. Cycle F9 and F10 once. Return to A. Verify the contents of both sets of files and confirm F8 remains global across profiles. Restart and repeat with Korean selected.
-2. While advancing, compare Waiting and Limited with the centered panel. The game supplies the progress bar and pending count. The weekly panel should report Default FPS. A new interval must clear previous counters. Compare completed intervals with the three-entry in-memory history.
+2. While advancing, compare Waiting and Limited with the centered panel. The game supplies the progress bar and pending count. The weekly panel should report Default FPS unless F10 is set to Adaptive + weekly. In that mode verify the stationary partial bar, the load check, and immediate release on movement or disappearance. A new interval must clear previous counters. Compare completed intervals with the three-entry in-memory history.
 3. Use the game's own Stop while waiting. Confirm the result expires, verify the saved date is earlier than the original target, and check that reloading works. Compare replays with the same file, ensuring its hash is unchanged.
 
 ## F10

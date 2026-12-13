@@ -103,6 +103,7 @@ fn pending_mode() -> ReplayMode {
 }
 
 static POLICY: AtomicU8 = AtomicU8::new(0);
+static TARGET: OnceLock<crate::guide::Target> = OnceLock::new();
 static VIEW: AtomicU8 = AtomicU8::new(0);
 static B: AtomicBool = AtomicBool::new(false);
 
@@ -110,6 +111,7 @@ fn view() -> View {
     match VIEW.load(Ordering::Relaxed) {
         1 => View::Timer,
         2 => View::Live,
+        3 => View::Guide,
         _ => View::Off,
     }
 }
@@ -117,6 +119,7 @@ fn policy() -> Policy {
     match POLICY.load(Ordering::Relaxed) {
         1 => Policy::Fixed,
         2 => Policy::Adaptive,
+        3 => Policy::Weekly,
         _ => Policy::Default,
     }
 }
@@ -161,6 +164,17 @@ pub(crate) fn load(path: PathBuf) -> Result<(), &'static str> {
         Err(error) if error.kind() == ErrorKind::NotFound => Mode::Days,
         Err(_) => return Err("Could not read turbo.txt."),
     };
+    TARGET.get_or_init(|| {
+        use crate::guide::Target;
+        let file = path.with_file_name("target.txt");
+        match fs::metadata(&file) {
+            Ok(meta) if meta.is_file() && meta.len() <= 128 => fs::read_to_string(file)
+                .map(|s| Target::parse(&s))
+                .unwrap_or(Target::Invalid),
+            Err(e) if e.kind() == ErrorKind::NotFound => Target::Home,
+            _ => Target::Invalid,
+        }
+    });
     let profile = fs::read_to_string(path.with_file_name("profile.txt")).unwrap_or_default();
     CONFIG
         .set(path)
@@ -248,7 +262,7 @@ impl Menu {
         let waiting = centered && visible("loading.bg.special_popup.wait");
         let advancing = centered
             || (loading && visible("loading.bg.panel") && visible("loading.bg.panel.list"));
-        let live = view == View::Live;
+        let live = matches!(view, View::Live | View::Guide);
         let sample = || {
             // Use the game's own progress bar. A second sampled percentage
             // can lag by a frame and disagree with the native display.
@@ -261,7 +275,16 @@ impl Menu {
             (!centered, pending)
         };
         static CPUS: OnceLock<usize> = OnceLock::new();
-        let cores = if waiting && policy == Policy::Adaptive {
+        let weekly_auto = advancing && !centered && policy == Policy::Weekly;
+        let policy = policy.effective(advancing && !centered);
+        let widths = if weekly_auto && visible("loading.bg.panel.loading.bar") {
+            ctx.ui_node_rect("loading.bg.panel.loading.bar")
+                .zip(ctx.ui_node_rect("loading.bg.panel.loading"))
+                .map(|(part, total)| (part.2, total.2))
+        } else {
+            None
+        };
+        let cores = if (waiting || weekly_auto) && policy == Policy::Adaptive {
             *CPUS.get_or_init(|| {
                 std::thread::available_parallelism()
                     .map(usize::from)
@@ -275,10 +298,11 @@ impl Menu {
                 return;
             };
             let now = Instant::now();
+            let paused = d.weekly_bar.paused(now, widths);
             let delay = d.update(
                 now,
                 advancing,
-                waiting,
+                waiting || paused,
                 policy,
                 cores,
                 adaptive::cpu_time,
@@ -302,6 +326,45 @@ impl Menu {
                         )
                     },
                     |start| crate::match_report::Schedule::capture(ctx, start),
+                );
+            }
+            if view == View::Guide {
+                d.observe_guide(
+                    now,
+                    TARGET.get().copied().unwrap_or_default(),
+                    self.korean.load(Ordering::Relaxed),
+                    || {
+                        const HOME: &str = "main.top.right.home.data.queue";
+                        const LINE: &str = "main.top.right.home.data.queue.list.step0.text";
+                        if ctx.client_main_tab().as_deref() == Some("Home")
+                            && visible(HOME)
+                            && visible(LINE)
+                        {
+                            ctx.ui_text(LINE)
+                        } else {
+                            None
+                        }
+                    },
+                    || {
+                        const MONTH: &str = "loading.bg.special_popup.date.month";
+                        const DAY: &str = "loading.bg.special_popup.date.value";
+                        if !centered || !visible(MONTH) || !visible(DAY) {
+                            return None;
+                        }
+                        const WEEKDAY: &str = "loading.bg.special_popup.date.weekday";
+                        let stamp = crate::guide::Reading::parse(
+                            &ctx.ui_text(MONTH)?,
+                            &ctx.ui_text(DAY)?,
+                            || {
+                                if visible(WEEKDAY) {
+                                    ctx.ui_text(WEEKDAY)
+                                } else {
+                                    None
+                                }
+                            },
+                        )?;
+                        Some((stamp, visible("loading.bg.special_popup.stop")))
+                    },
                 );
             }
             self.tracking.store(d.visible(), Ordering::Relaxed);
@@ -474,11 +537,13 @@ impl StableExtension for Menu {
             View::Off => tr("Off", "꺼짐"),
             View::Timer => tr("Timer", "타이머"),
             View::Live => tr("Live dashboard", "실시간 현황"),
+            View::Guide => tr("Live + guide", "실시간 + 안내"),
         };
         let refresh = match policy() {
             Policy::Default => tr("Default FPS", "기본 FPS"),
             Policy::Fixed => tr("Fixed 8 FPS", "8 FPS 고정"),
             Policy::Adaptive => tr("Adaptive", "자동 조절"),
+            Policy::Weekly => tr("Adaptive + weekly", "자동 조절 + 주간"),
         };
         const MINT: u32 = 0x64ecd2ff;
         const WHITE: u32 = 0xf3f5f8ff;

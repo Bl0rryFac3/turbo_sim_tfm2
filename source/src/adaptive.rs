@@ -9,12 +9,14 @@ pub(crate) enum Policy {
     Default = 0,
     Fixed = 1,
     Adaptive = 2,
+    Weekly = 3,
 }
 impl Policy {
     pub fn parse(value: &str) -> Self {
         match value.trim_start_matches('\u{feff}').trim() {
             "8" => Self::Fixed,
             "auto" => Self::Adaptive,
+            "weekly" => Self::Weekly,
             _ => Self::Default,
         }
     }
@@ -22,7 +24,17 @@ impl Policy {
         match self {
             Self::Default => Self::Fixed,
             Self::Fixed => Self::Adaptive,
-            Self::Adaptive => Self::Default,
+            Self::Adaptive => Self::Weekly,
+            Self::Weekly => Self::Default,
+        }
+    }
+    // Normalize the selected profile before sampling or drawing. Only
+    // explicit opt-in extends the centered governor to the weekly strip.
+    pub fn effective(self, weekly_panel: bool) -> Self {
+        match (self, weekly_panel) {
+            (Self::Weekly, _) => Self::Adaptive,
+            (_, true) => Self::Default,
+            (other, false) => other,
         }
     }
     pub fn setting(self) -> &'static str {
@@ -30,6 +42,7 @@ impl Policy {
             Self::Default => "off\n",
             Self::Fixed => "8\n",
             Self::Adaptive => "auto\n",
+            Self::Weekly => "weekly\n",
         }
     }
 }
@@ -196,9 +209,20 @@ impl Governor {
 mod tests {
     use super::*;
     #[test]
+    fn weekly_panel_needs_explicit_opt_in() {
+        use Policy::*;
+        for original in [Default, Fixed, Adaptive] {
+            assert_eq!(original.effective(true), Default);
+            assert_eq!(original.effective(false), original);
+        }
+        assert_eq!(Weekly.effective(true), Adaptive);
+        assert_eq!(Weekly.effective(false), Adaptive);
+    }
+
+    #[test]
     fn cycle_and_files() {
         let mut p = Policy::Default;
-        for text in ["off", "8", "auto"] {
+        for text in ["off", "8", "auto", "weekly"] {
             assert_eq!(Policy::parse(text), p);
             assert_eq!(Policy::parse(p.setting()), p);
             p = p.next();
