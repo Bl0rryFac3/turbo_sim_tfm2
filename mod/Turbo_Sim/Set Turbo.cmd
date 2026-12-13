@@ -2,6 +2,8 @@
 setlocal EnableExtensions DisableDelayedExpansion
 set "turboFile=%~dp0turbo.txt"
 echo Turbo Sim - background AI drafts in Simple mode
+echo This sets F8 for Fast mode. Keep game replays uses the game AI.
+echo Change F6 on the title screen and restart to switch modes.
 echo.
 if exist "%turboFile%" (
     echo Current turbo.txt setting

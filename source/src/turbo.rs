@@ -22,6 +22,8 @@ static TFM2_TURBO_CALENDAR_ROUTE: AtomicUsize = AtomicUsize::new(0);
 #[no_mangle]
 static TFM2_TURBO_DRAFT_JOBS: AtomicU64 = AtomicU64::new(0);
 
+pub(crate) fn fast_choices() -> u64 { TFM2_TURBO_DRAFT_JOBS.load(Ordering::Relaxed) }
+
 const COPY_RVA: usize = 0x0462_4f33;
 const DISPATCH_RVA: usize = 0x030b_d5e0;
 const CALENDAR_ROUTE_RVA: usize = 0x035b_6d40;
@@ -168,6 +170,7 @@ pub(crate) fn configure(executable: &Path) {
     let config = directory.join("mods").join(crate::MOD_ID).join("turbo.txt");
     STATUS.get_or_init(|| {
         crate::settings::load(config)?;
+        if crate::settings::keep_replays() { return Ok(()); }
         unsafe { install() }
     });
 }
@@ -221,6 +224,8 @@ impl StableServerExtension for DraftCounter {
     }
 
     fn after_management_tick(&self, _ctx: &mut StableServerCtx<'_>) {
+        // Normal AI-only calendars never increment the Turbo counter.
+        if matches!(crate::settings::mode(), crate::settings::Mode::Days) { return; }
         let Ok(mut state) = self.0.lock() else { return };
         let Some(report) = state.as_mut() else { return };
         let count = TFM2_TURBO_DRAFT_JOBS.load(Ordering::Relaxed);

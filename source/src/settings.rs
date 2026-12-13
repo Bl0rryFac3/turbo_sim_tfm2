@@ -1,9 +1,19 @@
-use mod_api_stable::{SceneKindV1, StableClient, StableExtension, TextAlignXV1, TextAlignYV1, UiEventKindV1};
+use crate::title::{Row, H, ROWS, W, X};
+use crate::{
+    adaptive::{self, Policy},
+    calendar::{self, ReplayMode},
+    dashboard::{self, Dashboard, View},
+};
+use mod_api_stable::{
+    InputEventKindV1, SceneKindV1, StableClient, StableExtension, TextAlignXV1, TextAlignYV1,
+    UiEventKindV1,
+};
 use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
+use std::time::Instant;
 
 #[derive(Clone, Copy)]
 #[repr(u8)]
@@ -22,7 +32,14 @@ impl Mode {
         }
     }
 
-    fn description(self) -> &'static str {
+    fn description(self, ko: bool) -> &'static str {
+        if ko {
+            return match self {
+                Self::Days => "모든 밴픽을 기존 AI가 결정합니다",
+                Self::Smart => "밴픽 중반에만 허용된 후보 중 무작위로 선택합니다",
+                Self::Full => "밴픽 내내 허용된 후보 중 무작위로 선택합니다",
+            };
+        }
         match self {
             Self::Days => "Normal AI decisions throughout the draft",
             Self::Smart => "Random legal choices only in the middle",
@@ -57,6 +74,67 @@ pub(crate) fn invalid_file() -> bool {
     INVALID_FILE.load(Ordering::Relaxed)
 }
 
+static ACTIVE_REPLAYS: OnceLock<ReplayMode> = OnceLock::new();
+static NEXT_KEEP: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn start_replay_mode(exe: &std::path::Path) -> Result<bool, &'static str> {
+    let dir = exe.parent().ok_or("Missing game folder.")?;
+    let path = dir.join("mods").join(crate::MOD_ID).join("replays.txt");
+    let mode = match fs::read_to_string(path) {
+        Ok(raw) => ReplayMode::parse(&raw),
+        Err(e) if e.kind() == ErrorKind::NotFound => ReplayMode::Fast,
+        Err(_) => return Err("Could not read replays.txt."),
+    };
+    ACTIVE_REPLAYS
+        .set(mode)
+        .map_err(|_| "Replay setting already loaded.")?;
+    NEXT_KEEP.store(mode == ReplayMode::Keep, Ordering::Relaxed);
+    Ok(mode == ReplayMode::Keep)
+}
+pub(crate) fn keep_replays() -> bool {
+    ACTIVE_REPLAYS.get() == Some(&ReplayMode::Keep)
+}
+fn pending_mode() -> ReplayMode {
+    if NEXT_KEEP.load(Ordering::Relaxed) {
+        ReplayMode::Keep
+    } else {
+        ReplayMode::Fast
+    }
+}
+
+static POLICY: AtomicU8 = AtomicU8::new(0);
+static VIEW: AtomicU8 = AtomicU8::new(0);
+static B: AtomicBool = AtomicBool::new(false);
+
+fn view() -> View {
+    match VIEW.load(Ordering::Relaxed) {
+        1 => View::Timer,
+        2 => View::Live,
+        _ => View::Off,
+    }
+}
+fn policy() -> Policy {
+    match POLICY.load(Ordering::Relaxed) {
+        1 => Policy::Fixed,
+        2 => Policy::Adaptive,
+        _ => Policy::Default,
+    }
+}
+fn names(b: bool) -> (&'static str, &'static str) {
+    if b {
+        ("stats_b.txt", "wait_fps_b.txt")
+    } else {
+        ("stats.txt", "wait_fps.txt")
+    }
+}
+fn select(b: bool) {
+    let Some(config) = CONFIG.get() else { return };
+    let (stats, fps) = names(b);
+    let read = |name: &str| fs::read_to_string(config.with_file_name(name)).unwrap_or_default();
+    VIEW.store(View::parse(&read(stats)) as u8, Ordering::Relaxed);
+    POLICY.store(Policy::parse(&read(fps)) as u8, Ordering::Relaxed);
+    B.store(b, Ordering::Relaxed);
+}
 static CONFIG: OnceLock<PathBuf> = OnceLock::new();
 
 pub(crate) fn mode() -> Mode {
@@ -83,105 +161,457 @@ pub(crate) fn load(path: PathBuf) -> Result<(), &'static str> {
         Err(error) if error.kind() == ErrorKind::NotFound => Mode::Days,
         Err(_) => return Err("Could not read turbo.txt."),
     };
-    CONFIG.set(path).map_err(|_| "Draft settings already loaded.")?;
+    let profile = fs::read_to_string(path.with_file_name("profile.txt")).unwrap_or_default();
+    CONFIG
+        .set(path)
+        .map_err(|_| "Draft settings already loaded.")?;
+    select(profile.trim_start_matches('\u{feff}').trim() == "B");
     TFM2_TURBO_MODE.store(selected as u8, Ordering::Release);
     Ok(())
 }
 
-fn save(selected: Mode) -> io::Result<()> {
-    let path = CONFIG.get().ok_or_else(|| io::Error::other("Missing settings path"))?;
+fn persist(name: &str, value: &str) -> io::Result<()> {
+    let path = CONFIG
+        .get()
+        .ok_or_else(|| io::Error::other("Missing settings path"))?
+        .with_file_name(name);
     let temporary = path.with_extension(format!("{}.tmp", std::process::id()));
-    let result = fs::write(&temporary, selected.setting()).and_then(|_| fs::rename(&temporary, path));
+    let result = fs::write(&temporary, value).and_then(|_| fs::rename(&temporary, &path));
     if result.is_err() {
         let _ = fs::remove_file(&temporary);
     }
-    result?;
+    result
+}
+
+fn save(selected: Mode) -> io::Result<()> {
+    persist("turbo.txt", selected.setting())?;
     INVALID_FILE.store(false, Ordering::Relaxed);
     TFM2_TURBO_MODE.store(selected as u8, Ordering::Release);
     Ok(())
 }
 
-const BUTTON: &str = "body.turbo_sim";
-const SOURCE: &str = r#"
-turbo_sim:button {
-    width: 486px; height: 108px;
-    anchor_x: 0.258; anchor_y: 0.87; pivot_x: 0.5; pivot_y: 0.5;
-}
-"#;
-
-// Event callbacks have a restricted client context. Apply requests once per
-// update, after checking the title screen and any open modal dialogs.
-static CLICKED: AtomicBool = AtomicBool::new(false);
+// Queue clicks until the title screen and modal state can be checked.
+static CLICKS: AtomicU8 = AtomicU8::new(0);
 
 fn title_controls_available(ctx: &StableClient<'_>) -> bool {
     ctx.ui_visible("body.buttons") == Some(true)
-        && !["body.load_popup", "body.mods_popup", "body.option", "body.credits_screen",
-            "body.multiplayer_buttons", "body.mod_diagnostics_popup", "body.mod_compat_popup",
-            "body.delete_confirm", "body.disconnect_popup", "body.host_new_popup"]
-            .iter().any(|path| ctx.ui_visible(path) == Some(true))
+        && ![
+            "body.load_popup",
+            "body.mods_popup",
+            "body.option",
+            "body.credits_screen",
+            "body.multiplayer_buttons",
+            "body.mod_diagnostics_popup",
+            "body.mod_compat_popup",
+            "body.delete_confirm",
+            "body.disconnect_popup",
+            "body.host_new_popup",
+        ]
+        .iter()
+        .any(|path| ctx.ui_visible(path) == Some(true))
 }
 
 #[derive(Default)]
 pub(crate) struct Menu {
-    mounted: AtomicBool,
+    registered: AtomicU8,
     showing: AtomicBool,
     save_failed: AtomicBool,
+    replay_failed: AtomicBool,
+    stats_failed: AtomicBool,
+    refresh_failed: AtomicBool,
+    profile_failed: AtomicBool,
+    korean: AtomicBool,
+    dashboard: Mutex<Dashboard>,
+    tracking: AtomicBool,
+}
+impl Menu {
+    fn track_calendar(&self, ctx: &StableClient<'_>) {
+        let view = view();
+        let policy = policy();
+        if view == View::Off && policy == Policy::Default {
+            return;
+        }
+        if ctx.client_scene_kind() != Some(mod_api_stable::ClientSceneKindV1::Main) {
+            if self.tracking.load(Ordering::Relaxed) {
+                self.reset();
+            }
+            return;
+        }
+        let visible = |path: &str| ctx.ui_visible(path) == Some(true);
+        let loading = visible("loading");
+        if !loading && !self.tracking.load(Ordering::Relaxed) {
+            return;
+        }
+        let centered = loading
+            && visible("loading.bg.special_popup")
+            && visible("loading.bg.special_popup.date");
+        let waiting = centered && visible("loading.bg.special_popup.wait");
+        let advancing = centered
+            || (loading && visible("loading.bg.panel") && visible("loading.bg.panel.list"));
+        let live = view == View::Live;
+        let sample = || {
+            // Use the game's own progress bar. A second sampled percentage
+            // can lag by a frame and disagree with the native display.
+            let pending = if waiting {
+                ctx.ui_text("loading.bg.special_popup.wait.seg_row.p1.text")
+                    .and_then(|s| dashboard::number(&s))
+            } else {
+                None
+            };
+            (!centered, pending)
+        };
+        static CPUS: OnceLock<usize> = OnceLock::new();
+        let cores = if waiting && policy == Policy::Adaptive {
+            *CPUS.get_or_init(|| {
+                std::thread::available_parallelism()
+                    .map(usize::from)
+                    .unwrap_or(0)
+            })
+        } else {
+            1
+        };
+        let delay = {
+            let Ok(mut d) = self.dashboard.lock() else {
+                return;
+            };
+            let now = Instant::now();
+            let delay = d.update(
+                now,
+                advancing,
+                waiting,
+                policy,
+                cores,
+                adaptive::cpu_time,
+                if live {
+                    crate::turbo::fast_choices()
+                } else {
+                    0
+                },
+                sample,
+                live,
+            );
+            if live {
+                d.observe_summary(
+                    now,
+                    || ctx.game_time(),
+                    |id| {
+                        ctx.record_get_json(
+                            mod_api_stable::RecordKindV1::MatchNormal,
+                            id,
+                            "running_state",
+                        )
+                    },
+                    |start| crate::match_report::Schedule::capture(ctx, start),
+                );
+            }
+            self.tracking.store(d.visible(), Ordering::Relaxed);
+            delay
+        };
+        if !delay.is_zero() {
+            std::thread::sleep(delay);
+            if let Ok(mut d) = self.dashboard.lock() {
+                d.slept();
+            }
+        }
+    }
+    fn reset(&self) {
+        self.tracking.store(false, Ordering::Relaxed);
+        if let Ok(mut d) = self.dashboard.lock() {
+            *d = Dashboard::default();
+        }
+    }
+    fn draw_clock(&self, ctx: &mut StableClient<'_>) {
+        if self.tracking.load(Ordering::Relaxed) && view() != View::Off && ctx.can_draw() {
+            if let Ok(d) = self.dashboard.lock() {
+                d.draw(ctx, self.korean.load(Ordering::Relaxed), view(), policy());
+            }
+        }
+    }
 }
 
 impl StableExtension for Menu {
     fn post_update(&self, ctx: &mut StableClient<'_>, _: u64) {
-        let title = ctx.scene_kind() == Some(SceneKindV1::Title);
-        let visible = title && title_controls_available(ctx);
-        let clicked = CLICKED.swap(false, Ordering::Relaxed);
-        self.showing.store(visible, Ordering::Relaxed);
-        if !title {
-            if self.mounted.load(Ordering::Relaxed) {
-                self.mounted.store(false, Ordering::Relaxed);
+        if ctx.scene_kind() != Some(SceneKindV1::Title) {
+            if self.showing.load(Ordering::Relaxed) || self.registered.load(Ordering::Relaxed) != 0
+            {
+                self.registered.store(0, Ordering::Relaxed);
+                self.showing.store(false, Ordering::Relaxed);
+                CLICKS.store(0, Ordering::Relaxed);
             }
+            self.track_calendar(ctx);
             return;
         }
-        if visible && !ctx.ui_exists(BUTTON) && !self.mounted.swap(true, Ordering::Relaxed) {
-            if ctx.ui_spawn_source("body", SOURCE) {
-                ctx.ui_register_path_events(BUTTON, |ctx| {
-                    if ctx.ui_current_event().and_then(|event| event.kind) == Some(UiEventKindV1::Click) {
-                        CLICKED.store(true, Ordering::Relaxed);
-                    }
-                });
-            } else {
-                self.mounted.store(false, Ordering::Relaxed);
+        if self.tracking.load(Ordering::Relaxed) {
+            self.reset();
+        }
+        let visible = title_controls_available(ctx);
+        let clicks = CLICKS.swap(0, Ordering::Relaxed);
+        let was_visible = self.showing.swap(visible, Ordering::Relaxed);
+        if visible && !was_visible {
+            self.reset();
+            let ko = std::env::current_exe()
+                .ok()
+                .and_then(|exe| {
+                    fs::read_to_string(exe.parent()?.join("config/game/base.json")).ok()
+                })
+                .is_some_and(|config| calendar::korean(&config));
+            self.korean.store(ko, Ordering::Relaxed);
+        }
+        // UI callbacks are scoped to a title UI build. The SDK retains each
+        // registration, so hide nodes in dialogs instead of registering again.
+        for row in ROWS {
+            let path = row.path();
+            if visible && !ctx.ui_exists(path) && ctx.ui_spawn_source("body", &row.source()) {
+                if self.registered.fetch_or(row.bit(), Ordering::Relaxed) & row.bit() == 0 {
+                    ctx.ui_register_path_events(path, move |ctx| {
+                        if ctx.ui_current_event().and_then(|e| e.kind) == Some(UiEventKindV1::Click)
+                        {
+                            CLICKS.fetch_or(row.bit(), Ordering::Relaxed);
+                        }
+                    });
+                }
+            }
+            if ctx.ui_visible(path) == Some(!visible) {
+                ctx.ui_set_visible(path, visible);
             }
         }
-        if ctx.ui_visible(BUTTON) == Some(!visible) {
-            ctx.ui_set_visible(BUTTON, visible);
+        if !visible || !was_visible {
+            return;
         }
-        if visible && (clicked || ctx.key_pressed("F8")) {
-            let next = if invalid_file() { Mode::Days } else { mode().next() };
-            self.save_failed.store(save(next).is_err(), Ordering::Relaxed);
+        // Use one SDK snapshot for every title shortcut. Ignore releases
+        // from another scene, and never buffer input across a dialog.
+        let input = ctx.input_events();
+        let pressed = |name: &str| {
+            input
+                .iter()
+                .any(|e| e.kind == Some(InputEventKindV1::KeyPressed) && e.key == name)
+        };
+        let taps = input
+            .iter()
+            .filter(|e| e.key == "F6")
+            .filter_map(|e| match e.kind {
+                Some(InputEventKindV1::KeyPressed) => Some(true),
+                Some(InputEventKindV1::KeyReleased) => Some(false),
+                _ => None,
+            });
+        if calendar::replay_request(Row::Replays.requested(clicks, false), taps) {
+            let next = pending_mode().other();
+            let ok = persist("replays.txt", next.setting()).is_ok();
+            if ok {
+                NEXT_KEEP.store(next == ReplayMode::Keep, Ordering::Relaxed);
+            }
+            self.replay_failed.store(!ok, Ordering::Relaxed);
+        }
+        if Row::Profile.requested(clicks, pressed(Row::Profile.key())) {
+            let b = !B.load(Ordering::Relaxed);
+            let saved = persist("profile.txt", if b { "B\n" } else { "A\n" }).is_ok();
+            if saved {
+                select(b);
+                self.stats_failed.store(false, Ordering::Relaxed);
+                self.refresh_failed.store(false, Ordering::Relaxed);
+            }
+            self.profile_failed.store(!saved, Ordering::Relaxed);
+        }
+        let (stats, fps) = names(B.load(Ordering::Relaxed));
+        if Row::Display.requested(clicks, pressed(Row::Display.key())) {
+            let next = view().next();
+            let saved = persist(stats, next.setting()).is_ok();
+            if saved {
+                VIEW.store(next as u8, Ordering::Relaxed);
+            }
+            self.stats_failed.store(!saved, Ordering::Relaxed);
+        }
+        if Row::Refresh.requested(clicks, pressed(Row::Refresh.key())) {
+            let next = policy().next();
+            let saved = persist(fps, next.setting()).is_ok();
+            if saved {
+                POLICY.store(next as u8, Ordering::Relaxed);
+            }
+            self.refresh_failed.store(!saved, Ordering::Relaxed);
+        }
+        if Row::Draft.requested(clicks, pressed(Row::Draft.key())) {
+            let next = if invalid_file() {
+                Mode::Days
+            } else {
+                mode().next()
+            };
+            self.save_failed
+                .store(save(next).is_err(), Ordering::Relaxed);
         }
     }
 
     fn post_render(&self, ctx: &mut StableClient<'_>) {
-        if !self.showing.load(Ordering::Relaxed) || !ctx.can_draw() {
+        if !self.showing.load(Ordering::Relaxed) {
+            self.draw_clock(ctx);
             return;
         }
+        if !ctx.can_draw() {
+            return;
+        }
+        let ko = self.korean.load(Ordering::Relaxed);
+        let tr = |en: &'static str, kr: &'static str| if ko { kr } else { en };
+        let keep = keep_replays();
+        let next_keep = pending_mode() == ReplayMode::Keep;
+        let pending = next_keep != keep;
         let selected = mode();
-        let (hint, color) = if self.save_failed.load(Ordering::Relaxed) {
-            ("Could not save turbo.txt. Press F8 to retry.", 0xffbb63ff)
-        } else if invalid_file() {
-            ("Invalid turbo.txt. Click or press F8 to reset.", 0xffbb63ff)
-        } else {
-            ("Simple AI drafts    /    Click or press F8 to change", 0x6ce8cdff)
+        let draft = match selected {
+            Mode::Days => tr("Faster Days", "빠른 날짜 진행"),
+            Mode::Smart => tr("Smart Turbo", "스마트 터보"),
+            Mode::Full => tr("Full Turbo", "풀 터보"),
         };
-        let label = format!("Turbo Sim   ·   {}", selected.label());
-        ctx.draw_rect("UI", 252., 886., 486., 108., 5000, 10., 0x141923fa);
-        ctx.draw_text("UI", &label, "asset/base/font/set/bold",
-            (252., 893., 486., 33.), 5001, 22., 0xf3f5f8ff,
-            TextAlignXV1::Center, TextAlignYV1::Center);
-        ctx.draw_text("UI", selected.description(), "asset/base/font/set/regular",
-            (252., 926., 486., 29.), 5001, 18., 0xd3d9e3ff,
-            TextAlignXV1::Center, TextAlignYV1::Center);
-        ctx.draw_text("UI", hint, "asset/base/font/set/regular",
-            (252., 957., 486., 27.), 5001, 17., color,
-            TextAlignXV1::Center, TextAlignYV1::Center);
+        let replay = match (keep, next_keep) {
+            (false, false) => tr("Fast · fewer replays", "빠른 진행 · 일부 생략"),
+            (true, true) => tr("Keep game replays", "기본 리플레이 유지"),
+            (false, true) => tr("Keep after restart", "재시작 후 유지"),
+            (true, false) => tr("Fast after restart", "재시작 후 빠른 진행"),
+        };
+        let profile = if B.load(Ordering::Relaxed) {
+            tr("Profile B", "프로필 B")
+        } else {
+            tr("Profile A", "프로필 A")
+        };
+        let display = match view() {
+            View::Off => tr("Off", "꺼짐"),
+            View::Timer => tr("Timer", "타이머"),
+            View::Live => tr("Live dashboard", "실시간 현황"),
+        };
+        let refresh = match policy() {
+            Policy::Default => tr("Default FPS", "기본 FPS"),
+            Policy::Fixed => tr("Fixed 8 FPS", "8 FPS 고정"),
+            Policy::Adaptive => tr("Adaptive", "자동 조절"),
+        };
+        const MINT: u32 = 0x64ecd2ff;
+        const WHITE: u32 = 0xf3f5f8ff;
+        const AMBER: u32 = 0xffbe72ff;
+        const DIM: u32 = 0xb6c5dbff;
+        let title = tr("TURBO SIM", "터보 시뮬레이션");
+        let label = |ctx: &mut StableClient<'_>,
+                     text: &str,
+                     x: f32,
+                     y: f32,
+                     w: f32,
+                     size: f32,
+                     align: TextAlignXV1,
+                     color: u32| {
+            ctx.draw_text(
+                "UI",
+                text,
+                "asset/base/font/set/bold",
+                (x, y, w, H),
+                5004,
+                size,
+                color,
+                align,
+                TextAlignYV1::Center,
+            );
+        };
+        use TextAlignXV1::{Center, Left, Right};
+        ctx.draw_rect("UI", X - 15., 681., W + 30., 361., 5000, 15., 0x0b101bf9);
+        ctx.draw_rect("UI", X + 7., 700., 5., 22., 5001, 2., MINT);
+        label(ctx, title, X + 24., 688., 240., 22., Left, WHITE);
+        label(
+            ctx,
+            tr("Click a row to change", "항목을 클릭하여 변경"),
+            X + 250.,
+            688.,
+            W - 260.,
+            18.,
+            Right,
+            DIM,
+        );
+        for row in ROWS {
+            let (name, value, failed) = match row {
+                Row::Replays => (
+                    tr("Simple replays", "간단 모드 리플레이"),
+                    replay,
+                    &self.replay_failed,
+                ),
+                Row::Profile => (
+                    tr("Display profile", "표시 프로필"),
+                    profile,
+                    &self.profile_failed,
+                ),
+                Row::Draft => (
+                    if keep {
+                        tr("Saved for Fast", "빠른 진행용 밴픽")
+                    } else {
+                        tr("Simple AI draft", "간단 모드 AI 밴픽")
+                    },
+                    draft,
+                    &self.save_failed,
+                ),
+                Row::Display => (
+                    tr("Calendar display", "날짜 진행 표시"),
+                    display,
+                    &self.stats_failed,
+                ),
+                Row::Refresh => (
+                    tr("Match wait", "경기 대기 중"),
+                    refresh,
+                    &self.refresh_failed,
+                ),
+            };
+            let y = row.y();
+            let failed = failed.load(Ordering::Relaxed);
+            let invalid = row == Row::Draft && invalid_file();
+            let warning = failed || invalid || (row == Row::Replays && pending);
+            let value = if failed {
+                tr("Save failed · retry", "저장 실패 · 다시 시도")
+            } else if invalid {
+                tr("Invalid · reset", "설정 오류 · 초기화")
+            } else {
+                value
+            };
+            ctx.draw_rect(
+                "UI",
+                X,
+                y,
+                W,
+                H,
+                5001,
+                8.,
+                if warning { 0x372c24ff } else { 0x1a2332ff },
+            );
+            ctx.draw_rect("UI", X + 10., y + 8., 57., H - 16., 5002, 5., 0x2c394dff);
+            label(ctx, row.key(), X + 10., y, 57., 17., Center, WHITE);
+            label(ctx, name, X + 82., y, 219., 19., Left, WHITE);
+            label(
+                ctx,
+                value,
+                X + 301.,
+                y,
+                W - 346.,
+                19.,
+                Right,
+                if warning { AMBER } else { MINT },
+            );
+            let tip = X + W - 17.;
+            let mid = y + H / 2.;
+            ctx.draw_line("UI", tip - 6., mid - 7., tip, mid, 2.2, 5003, DIM);
+            ctx.draw_line("UI", tip, mid, tip - 6., mid + 7., 2.2, 5003, DIM);
+        }
+        let hint = if pending {
+            tr(
+                "Click the replay row again to cancel the restart change.",
+                "리플레이 항목을 다시 클릭하면 변경을 취소합니다.",
+            )
+        } else if keep {
+            tr(
+                "Keep uses game AI. Saved drafts apply in Fast mode.",
+                "리플레이 유지 중에는 기존 AI가 밴픽을 결정합니다.",
+            )
+        } else {
+            selected.description(ko)
+        };
+        label(
+            ctx,
+            hint,
+            X,
+            995.,
+            W,
+            17.,
+            Center,
+            if pending { AMBER } else { DIM },
+        );
     }
 }

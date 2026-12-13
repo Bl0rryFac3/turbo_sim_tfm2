@@ -63,6 +63,6 @@ vm.mem_write(site, code)
 vm.ctl_flush_tb()
 for n in values:
     for rounding in range(4):
-        for flags in (0x1f80, 0x1fa1, 0x0f80):
+        for flags in (0x1f80, 0x1fa1, 0x0f80, 0x0fa0):
             run(n, flags | rounding << 13)
-print(f"PASS native and optimized sqrt for {len(values)} inputs and 12 floating-point environments")
+print(f"PASS native and optimized sqrt for {len(values)} inputs and 16 floating-point environments")

@@ -5,6 +5,20 @@ mod turbo;
 
 #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
 mod settings;
+#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+mod title;
+
+#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+mod calendar;
+
+#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+mod adaptive;
+#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+mod dashboard;
+#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+mod advance_time;
+#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+mod match_report;
 
 #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
 mod simulation;
@@ -37,9 +51,11 @@ fn init(host: &StableHost) -> StableMod {
                 if settings::invalid_file() {
                     host.log(LogLevel::Warn, "Invalid turbo.txt. Using Faster Days. Select a mode on the title screen to save a valid setting.");
                 }
-                host.log(LogLevel::Info, settings::mode().label());
+                if !settings::keep_replays() {
+                    host.log(LogLevel::Info, settings::mode().label());
+                    module.set_server_extension(turbo::DraftCounter::default());
+                }
                 module.set_extension(settings::Menu::default());
-                module.set_server_extension(turbo::DraftCounter::default());
             }
             Err(reason) => host.log(LogLevel::Warn, &format!("Turbo Sim kept its original speed mode. Turbo: {reason}")),
         }
@@ -219,8 +235,10 @@ mod platform {
             return Ok("Turbo Sim is off (enabled.txt).");
         }
         verify_executable(&executable)?;
-        // The game loads code mods during startup. The instruction replacement is in memory only.
-        unsafe { patch_loaded_image()? };
+        // Opting into the original replay coverage skips both calendar and
+        // draft shortcuts. Leave the normal game policy entirely in charge.
+        let keep = super::settings::start_replay_mode(&executable)?;
+        if !keep { unsafe { patch_loaded_image()? }; }
         match super::simulation::install_lookup() {
             Ok(()) => host.log(super::LogLevel::Info, "Indexed unit lookup is active at all simulation intensities."),
             Err(reason) => host.log(super::LogLevel::Warn, reason),
@@ -234,6 +252,6 @@ mod platform {
             Err(reason) => host.log(super::LogLevel::Warn, reason),
         }
         super::turbo::configure(&executable);
-        Ok("Turbo Sim is active for eligible AI-only matches in Simple mode.")
+        Ok(if keep { "Turbo Sim keeps the game's replay coverage and ordinary AI drafts." } else { "Turbo Sim is active for eligible AI-only matches in Simple mode." })
     }
 }

@@ -3,11 +3,11 @@
   "author": "Bl0rryFac3",
   "id": "Turbo_Sim",
   "mod_id": "Turbo_Sim",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "contains_code": true,
   "mod_type": "native",
   "last_updated": "2026-12-12",
-  "description": "Choose Faster Days, Smart Turbo or Full Turbo from the title screen. For Teamfight Manager 2 0.8.0 on Windows x64.",
+  "description": "Speed up calendar advances in TFM2 0.8.0 on Windows x64. Click the five rows on the title screen to choose replay coverage, a display profile, Simple AI drafting, calendar timing and match wait FPS. Restart to apply replay changes.",
   "dependencies": [
     {
       "mod_id": "base",
