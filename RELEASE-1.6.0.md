@@ -1,0 +1,6 @@
+- Added three themes. Open Turbo Sim on the title screen and choose Match Clock, Wingbeat or Night Relay under Appearance.
+- Added Show last advance. Turn it on to keep your last sim time on screen after the summary disappears. It also works with the dashboard off.
+- Changed the settings menu so you can see both display presets and pick an option directly. F6 through F10 still work on the title screen.
+- Reduced the number of calculations the AI makes when scoring draft choices and checking whether a lineup can cover all five positions.
+- Sped up unit status checks and searches for nearby units during matches.
+- Reduced memory use when Turbo Sim checks the game version at startup.

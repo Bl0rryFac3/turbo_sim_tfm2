@@ -6,7 +6,9 @@ mod turbo;
 #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
 mod settings;
 #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
-mod title;
+mod theme;
+#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+mod menu;
 
 #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
 mod calendar;
@@ -24,6 +26,8 @@ mod match_report;
 
 #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
 mod simulation;
+#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+mod image_check;
 
 const MOD_ID: &str = "Turbo_Sim";
 const SUPPORTED_VERSION: GameVersionV1 = GameVersionV1 {
@@ -117,15 +121,13 @@ mod platform {
             implementation: *const u16,
             flags: u32,
         ) -> i32;
-        fn BCryptHash(
-            handle: *mut c_void,
-            secret: *const u8,
-            secret_len: u32,
-            input: *const u8,
-            input_len: u32,
-            output: *mut u8,
-            output_len: u32,
+        fn BCryptCreateHash(
+            provider: *mut c_void, hash: *mut *mut c_void,
+            object: *mut u8, object_len: u32, secret: *const u8, secret_len: u32, flags: u32,
         ) -> i32;
+        fn BCryptHashData(hash: *mut c_void, input: *const u8, len: u32, flags: u32) -> i32;
+        fn BCryptFinishHash(hash: *mut c_void, output: *mut u8, len: u32, flags: u32) -> i32;
+        fn BCryptDestroyHash(hash: *mut c_void) -> i32;
         fn BCryptCloseAlgorithmProvider(handle: *mut c_void, flags: u32) -> i32;
     }
 
@@ -144,33 +146,41 @@ mod platform {
     }
 
     fn verify_executable(path: &Path) -> Result<(), &'static str> {
-        let metadata = fs::metadata(path).map_err(|_| "Could not inspect the game executable.")?;
+        let file = fs::File::open(path).map_err(|_| "Could not read the game executable.")?;
+        let metadata = file.metadata().map_err(|_| "Could not inspect the game executable.")?;
         if metadata.len() != EXECUTABLE_LENGTH as u64 {
             return Err("The executable size differs from the supported 0.8.0 build.");
         }
-        let bytes = fs::read(path).map_err(|_| "Could not read the game executable.")?;
-        if bytes.len() != EXECUTABLE_LENGTH {
-            return Err("The executable changed while it was being checked.");
+        struct Provider(*mut c_void);
+        impl Drop for Provider {
+            fn drop(&mut self) { unsafe { BCryptCloseAlgorithmProvider(self.0, 0); } }
         }
-        let mut provider = ptr::null_mut();
+        struct Digest(*mut c_void);
+        impl Drop for Digest {
+            fn drop(&mut self) { unsafe { BCryptDestroyHash(self.0); } }
+        }
         let mut hash = [0u8; 32];
-        // The file has the verified length, which fits in BCryptHash's u32 length.
+        const FAILED: &str = "Could not verify the executable SHA-256.";
         unsafe {
-            if BCryptOpenAlgorithmProvider(&mut provider, SHA256_ALGORITHM.as_ptr(), ptr::null(), 0) < 0 {
+            let mut handle = ptr::null_mut();
+            if BCryptOpenAlgorithmProvider(&mut handle, SHA256_ALGORITHM.as_ptr(), ptr::null(), 0) < 0 {
                 return Err("Could not open the Windows SHA-256 provider.");
             }
-            let status = BCryptHash(
-                provider,
-                ptr::null(),
-                0,
-                bytes.as_ptr(),
-                bytes.len() as u32,
-                hash.as_mut_ptr(),
-                hash.len() as u32,
-            );
-            BCryptCloseAlgorithmProvider(provider, 0);
-            if status < 0 {
-                return Err("Could not verify the executable SHA-256.");
+            let provider = Provider(handle);
+            let mut context = ptr::null_mut();
+            // Windows owns the hash object's storage until BCryptDestroyHash.
+            if BCryptCreateHash(provider.0, &mut context, ptr::null_mut(), 0, ptr::null(), 0, 0) < 0 {
+                return Err(FAILED);
+            }
+            let digest = Digest(context);
+            super::image_check::stream(file, EXECUTABLE_LENGTH, |block| {
+                if BCryptHashData(digest.0, block.as_ptr(), block.len() as u32, 0) < 0 {
+                    return Err(FAILED);
+                }
+                Ok(())
+            })?;
+            if BCryptFinishHash(digest.0, hash.as_mut_ptr(), hash.len() as u32, 0) < 0 {
+                return Err(FAILED);
             }
         }
         if hash != EXECUTABLE_SHA256 {
@@ -254,6 +264,22 @@ mod platform {
             Err(reason) => host.log(super::LogLevel::Warn, reason),
         }
         super::turbo::configure(&executable);
+        match super::simulation::install_coverage() {
+            Ok(()) => host.log(super::LogLevel::Info, "Five-slot draft coverage optimization active."),
+            Err(reason) => host.log(super::LogLevel::Warn, &format!("Five-slot draft coverage unchanged. {reason}")),
+        }
+        match super::simulation::install_score_sum() {
+            Ok(()) => host.log(super::LogLevel::Info, "Interleaved draft score sums optimization active."),
+            Err(reason) => host.log(super::LogLevel::Warn, &format!("Interleaved draft score sums unchanged. {reason}")),
+        }
+        match super::simulation::install_unit_state() {
+            Ok(()) => host.log(super::LogLevel::Info, "Unit state lookup optimization active."),
+            Err(reason) => host.log(super::LogLevel::Warn, &format!("Unit state lookup unchanged. {reason}")),
+        }
+        match super::simulation::install_nearby() {
+            Ok(()) => host.log(super::LogLevel::Info, "Nearby unit search optimization active."),
+            Err(reason) => host.log(super::LogLevel::Warn, &format!("Nearby unit search unchanged. {reason}")),
+        }
         Ok(if keep { "Turbo Sim keeps the game's replay coverage and ordinary AI drafts." } else { "Turbo Sim is active for eligible AI-only matches in Simple mode." })
     }
 }

@@ -1,16 +1,17 @@
-use crate::title::{Row, H, ROWS, W, X};
 use crate::{
     adaptive::{self, Policy},
     calendar::{self, ReplayMode},
     dashboard::{self, Dashboard, View},
 };
-use mod_api_stable::{
-    InputEventKindV1, SceneKindV1, StableClient, StableExtension, TextAlignXV1, TextAlignYV1,
-    UiEventKindV1,
+use crate::{
+    menu::{self, Action, Page, State},
+    theme::Theme,
 };
+use mod_api_stable::{InputEventKindV1, SceneKindV1, StableClient, StableExtension, UiEventKindV1};
 use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::PathBuf;
+use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
@@ -32,34 +33,11 @@ impl Mode {
         }
     }
 
-    fn description(self, ko: bool) -> &'static str {
-        if ko {
-            return match self {
-                Self::Days => "모든 밴픽을 기존 AI가 결정합니다",
-                Self::Smart => "밴픽 중반에만 허용된 후보 중 무작위로 선택합니다",
-                Self::Full => "밴픽 내내 허용된 후보 중 무작위로 선택합니다",
-            };
-        }
-        match self {
-            Self::Days => "Normal AI decisions throughout the draft",
-            Self::Smart => "Random legal choices only in the middle",
-            Self::Full => "Random legal choices throughout the draft",
-        }
-    }
-
     fn setting(self) -> &'static str {
         match self {
             Self::Days => "off\n",
             Self::Smart => "smart\n",
             Self::Full => "on\n",
-        }
-    }
-
-    fn next(self) -> Self {
-        match self {
-            Self::Days => Self::Smart,
-            Self::Smart => Self::Full,
-            Self::Full => Self::Days,
         }
     }
 }
@@ -105,6 +83,11 @@ fn pending_mode() -> ReplayMode {
 static POLICY: AtomicU8 = AtomicU8::new(0);
 static TARGET: OnceLock<crate::guide::Target> = OnceLock::new();
 static VIEW: AtomicU8 = AtomicU8::new(0);
+static THEME: AtomicU8 = AtomicU8::new(Theme::Wing as u8);
+static PIN: AtomicBool = AtomicBool::new(false);
+fn theme() -> Theme {
+    Theme::from_index(THEME.load(Ordering::Relaxed))
+}
 static B: AtomicBool = AtomicBool::new(false);
 
 fn view() -> View {
@@ -176,6 +159,15 @@ pub(crate) fn load(path: PathBuf) -> Result<(), &'static str> {
         }
     });
     let profile = fs::read_to_string(path.with_file_name("profile.txt")).unwrap_or_default();
+    let read = |name: &str| fs::read_to_string(path.with_file_name(name)).unwrap_or_default();
+    THEME.store(Theme::parse(&read("theme.txt")) as u8, Ordering::Relaxed);
+    PIN.store(
+        read("last_advance.txt")
+            .trim_start_matches('\u{feff}')
+            .trim()
+            == "on",
+        Ordering::Relaxed,
+    );
     CONFIG
         .set(path)
         .map_err(|_| "Draft settings already loaded.")?;
@@ -205,7 +197,7 @@ fn save(selected: Mode) -> io::Result<()> {
 }
 
 // Queue clicks until the title screen and modal state can be checked.
-static CLICKS: AtomicU8 = AtomicU8::new(0);
+static CLICK: AtomicUsize = AtomicUsize::new(0);
 
 fn title_controls_available(ctx: &StableClient<'_>) -> bool {
     ctx.ui_visible("body.buttons") == Some(true)
@@ -225,15 +217,170 @@ fn title_controls_available(ctx: &StableClient<'_>) -> bool {
         .any(|path| ctx.ui_visible(path) == Some(true))
 }
 
+type Bounds = (f32, f32, f32, f32);
+struct Node {
+    bounds: Bounds,
+    path: String,
+    action: Option<Action>,
+}
+#[derive(Default)]
+struct Controls {
+    state: State,
+    nodes: Vec<Node>,
+}
+
+impl Controls {
+    fn refresh(&mut self) {
+        let b = B.load(Ordering::Relaxed);
+        self.state.theme = theme();
+        self.state.active_keep = keep_replays();
+        self.state.invalid_draft = invalid_file();
+        self.state.saved = [
+            (pending_mode() == ReplayMode::Keep) as u8,
+            b as u8,
+            match mode() {
+                Mode::Days => 0,
+                Mode::Smart => 1,
+                Mode::Full => 2,
+            },
+            view() as u8,
+            policy() as u8,
+            PIN.load(Ordering::Relaxed) as u8,
+        ];
+        self.state.presets[b as usize] = [view() as u8, policy() as u8];
+        if let Some(config) = CONFIG.get() {
+            let (stats, fps) = names(!b);
+            let read =
+                |name: &str| fs::read_to_string(config.with_file_name(name)).unwrap_or_default();
+            self.state.presets[(!b) as usize] = [
+                View::parse(&read(stats)) as u8,
+                Policy::parse(&read(fps)) as u8,
+            ];
+        }
+    }
+    fn set(&mut self, k: u8, v: u8) -> io::Result<()> {
+        let (stats, fps) = names(B.load(Ordering::Relaxed));
+        match (k, v) {
+            (6, 0..=1) => {
+                let req = if v == 1 {
+                    ReplayMode::Keep
+                } else {
+                    ReplayMode::Fast
+                };
+                persist("replays.txt", req.setting())?;
+                NEXT_KEEP.store(v == 1, Ordering::Relaxed);
+            }
+            (7, 0..=1) => {
+                persist("profile.txt", if v == 1 { "B\n" } else { "A\n" })?;
+                select(v == 1);
+            }
+            (8, 0..=2) => {
+                save([Mode::Days, Mode::Smart, Mode::Full][v as usize])?;
+            }
+            (9, 0..=3) => {
+                persist(
+                    stats,
+                    [View::Off, View::Timer, View::Live, View::Guide][v as usize].setting(),
+                )?;
+                VIEW.store(v, Ordering::Relaxed);
+            }
+            (10, 0..=3) => {
+                persist(
+                    fps,
+                    [
+                        Policy::Default,
+                        Policy::Fixed,
+                        Policy::Adaptive,
+                        Policy::Weekly,
+                    ][v as usize]
+                        .setting(),
+                )?;
+                POLICY.store(v, Ordering::Relaxed);
+            }
+            (11, 0..=1) => {
+                persist("last_advance.txt", if v == 1 { "on\n" } else { "off\n" })?;
+                PIN.store(v == 1, Ordering::Relaxed);
+            }
+            _ => return Err(io::Error::other("invalid choice")),
+        }
+        Ok(())
+    }
+    fn act(&mut self, a: Action) -> io::Result<()> {
+        self.state.page = match a {
+            Action::Open | Action::Cancel => Page::Main,
+            Action::Close => Page::Closed,
+            Action::Edit(k) => Page::Detail(k),
+            Action::Set(k, v) => {
+                self.set(k, v)?;
+                Page::Detail(k)
+            }
+            Action::TogglePin => {
+                self.set(11, 1 - self.state.saved[5])?;
+                self.state.page
+            }
+            Action::Appearance => Page::Appearance(theme()),
+            Action::Preview(t) => Page::Appearance(t),
+            Action::Apply => {
+                if let Page::Appearance(t) = self.state.page {
+                    persist("theme.txt", t.setting())?;
+                    THEME.store(t as u8, Ordering::Relaxed);
+                }
+                Page::Main
+            }
+        };
+        Ok(())
+    }
+    // A title UI build owns its callbacks. Reuse each geometry even when two
+    // pages map it to different choices. Never spawn controls while a modal is up.
+    fn layout(&mut self, ctx: &mut StableClient<'_>, visible: bool) {
+        // A settings/dialog transition may replace the whole native UI tree.
+        if visible && self.nodes.first().is_some_and(|n| !ctx.ui_exists(&n.path)) {
+            self.nodes.clear();
+        }
+        let mut needed = if visible {
+            menu::buttons(&self.state)
+        } else {
+            Vec::new()
+        };
+        for n in &mut self.nodes {
+            let old = n.action.is_some();
+            n.action = needed
+                .iter()
+                .position(|&(_, b)| b == n.bounds)
+                .map(|j| needed.swap_remove(j).0);
+            if old != n.action.is_some() {
+                ctx.ui_set_visible(&n.path, n.action.is_some());
+            }
+        }
+        for (action, bounds) in needed {
+            let i = self.nodes.len() + 1;
+            let path = format!("body.turbo_ui_{i}");
+            let (x, y, w, h) = bounds;
+            let src=format!("turbo_ui_{i}:button {{ width: {w}px; height: {h}px; anchor_x: {:.7}; anchor_y: {:.7}; pivot_x: 0.5; pivot_y: 0.5; }}",(x+w*0.5)/1920.,(y+h*0.5)/1080.);
+            if (ctx.ui_exists(&path) || ctx.ui_spawn_source("body", &src))
+                && ctx.ui_register_path_events(&path, move |ctx| {
+                    if ctx.ui_current_event().and_then(|e| e.kind) == Some(UiEventKindV1::Click) {
+                        CLICK.store(i, Ordering::Relaxed);
+                    }
+                })
+            {
+                ctx.ui_set_visible(&path, true);
+                self.nodes.push(Node {
+                    path,
+                    bounds,
+                    action: Some(action),
+                });
+            }
+        }
+    }
+}
 #[derive(Default)]
 pub(crate) struct Menu {
-    registered: AtomicU8,
+    ui: Mutex<Controls>,
+    in_title: AtomicBool,
+    in_main: AtomicBool,
+    in_career: AtomicBool,
     showing: AtomicBool,
-    save_failed: AtomicBool,
-    replay_failed: AtomicBool,
-    stats_failed: AtomicBool,
-    refresh_failed: AtomicBool,
-    profile_failed: AtomicBool,
     korean: AtomicBool,
     dashboard: Mutex<Dashboard>,
     tracking: AtomicBool,
@@ -242,15 +389,19 @@ impl Menu {
     fn track_calendar(&self, ctx: &StableClient<'_>) {
         let view = view();
         let policy = policy();
-        if view == View::Off && policy == Policy::Default {
+        if view == View::Off && policy == Policy::Default && !PIN.load(Ordering::Relaxed) {
             return;
         }
         if ctx.client_scene_kind() != Some(mod_api_stable::ClientSceneKindV1::Main) {
-            if self.tracking.load(Ordering::Relaxed) {
-                self.reset();
+            if self.in_main.swap(false, Ordering::Relaxed) {
+                self.tracking.store(false, Ordering::Relaxed);
+                if let Ok(mut d) = self.dashboard.lock() {
+                    d.leave_calendar();
+                }
             }
             return;
         }
+        self.in_main.store(true, Ordering::Relaxed);
         let visible = |path: &str| ctx.ui_visible(path) == Some(true);
         let loading = visible("loading");
         if !loading && !self.tracking.load(Ordering::Relaxed) {
@@ -378,40 +529,78 @@ impl Menu {
         }
     }
     fn reset(&self) {
+        self.in_main.store(false, Ordering::Relaxed);
+        self.in_career.store(false, Ordering::Relaxed);
         self.tracking.store(false, Ordering::Relaxed);
         if let Ok(mut d) = self.dashboard.lock() {
             *d = Dashboard::default();
         }
     }
     fn draw_clock(&self, ctx: &mut StableClient<'_>) {
-        if self.tracking.load(Ordering::Relaxed) && view() != View::Off && ctx.can_draw() {
-            if let Ok(d) = self.dashboard.lock() {
-                d.draw(ctx, self.korean.load(Ordering::Relaxed), view(), policy());
-            }
-        }
-    }
-}
-
-impl StableExtension for Menu {
-    fn post_update(&self, ctx: &mut StableClient<'_>, _: u64) {
-        if ctx.scene_kind() != Some(SceneKindV1::Title) {
-            if self.showing.load(Ordering::Relaxed) || self.registered.load(Ordering::Relaxed) != 0
-            {
-                self.registered.store(0, Ordering::Relaxed);
-                self.showing.store(false, Ordering::Relaxed);
-                CLICKS.store(0, Ordering::Relaxed);
-            }
-            self.track_calendar(ctx);
+        let pin = PIN.load(Ordering::Relaxed);
+        if !self.in_main.load(Ordering::Relaxed)
+            || (!pin && (!self.tracking.load(Ordering::Relaxed) || view() == View::Off))
+            || !ctx.can_draw()
+        {
             return;
         }
-        if self.tracking.load(Ordering::Relaxed) {
+        if let Ok(d) = self.dashboard.lock() {
+            let pinned = if pin { d.last_interval } else { None };
+            d.draw(
+                ctx,
+                self.korean.load(Ordering::Relaxed),
+                view(),
+                policy(),
+                theme(),
+                pinned,
+            );
+        }
+    }
+    fn leave_title(&self) {
+        self.showing.store(false, Ordering::Relaxed);
+        if self.in_title.swap(false, Ordering::Relaxed) {
+            if let Ok(mut ui) = self.ui.lock() {
+                *ui = Controls::default();
+            }
+        }
+        CLICK.store(0, Ordering::Relaxed);
+    }
+}
+impl StableExtension for Menu {
+    fn on_end(&self) {
+        self.leave_title();
+        self.reset();
+    }
+    fn post_update(&self, ctx: &mut StableClient<'_>, _: u64) {
+        let scene = ctx.scene_kind();
+        if scene == Some(SceneKindV1::InGame) {
+            self.in_career.store(true, Ordering::Relaxed);
+        } else if self.in_career.load(Ordering::Relaxed) {
             self.reset();
         }
+        if scene != Some(SceneKindV1::Title) {
+            if self.in_title.load(Ordering::Relaxed) {
+                self.leave_title();
+            }
+            if scene == Some(SceneKindV1::InGame) {
+                self.track_calendar(ctx);
+            }
+            return;
+        }
+        self.in_title.store(true, Ordering::Relaxed);
         let visible = title_controls_available(ctx);
-        let clicks = CLICKS.swap(0, Ordering::Relaxed);
         let was_visible = self.showing.swap(visible, Ordering::Relaxed);
-        if visible && !was_visible {
-            self.reset();
+        let clicked = CLICK.swap(0, Ordering::Relaxed);
+        let Ok(mut ui) = self.ui.lock() else {
+            return;
+        };
+        if !visible {
+            if was_visible {
+                ui.layout(ctx, false);
+            }
+            return;
+        }
+        if !was_visible {
             let ko = std::env::current_exe()
                 .ok()
                 .and_then(|exe| {
@@ -419,30 +608,15 @@ impl StableExtension for Menu {
                 })
                 .is_some_and(|config| calendar::korean(&config));
             self.korean.store(ko, Ordering::Relaxed);
-        }
-        // UI callbacks are scoped to a title UI build. The SDK retains each
-        // registration, so hide nodes in dialogs instead of registering again.
-        for row in ROWS {
-            let path = row.path();
-            if visible && !ctx.ui_exists(path) && ctx.ui_spawn_source("body", &row.source()) {
-                if self.registered.fetch_or(row.bit(), Ordering::Relaxed) & row.bit() == 0 {
-                    ctx.ui_register_path_events(path, move |ctx| {
-                        if ctx.ui_current_event().and_then(|e| e.kind) == Some(UiEventKindV1::Click)
-                        {
-                            CLICKS.fetch_or(row.bit(), Ordering::Relaxed);
-                        }
-                    });
-                }
-            }
-            if ctx.ui_visible(path) == Some(!visible) {
-                ctx.ui_set_visible(path, visible);
-            }
-        }
-        if !visible || !was_visible {
+            ui.state.ko = ko;
+            ui.refresh();
+            ui.layout(ctx, true);
             return;
         }
-        // Use one SDK snapshot for every title shortcut. Ignore releases
-        // from another scene, and never buffer input across a dialog.
+        let click = clicked
+            .checked_sub(1)
+            .and_then(|i| ui.nodes.get(i))
+            .and_then(|n| n.action);
         let input = ctx.input_events();
         let pressed = |name: &str| {
             input
@@ -457,226 +631,40 @@ impl StableExtension for Menu {
                 Some(InputEventKindV1::KeyReleased) => Some(false),
                 _ => None,
             });
-        if calendar::replay_request(Row::Replays.requested(clicks, false), taps) {
-            let next = pending_mode().other();
-            let ok = persist("replays.txt", next.setting()).is_ok();
-            if ok {
-                NEXT_KEEP.store(next == ReplayMode::Keep, Ordering::Relaxed);
-            }
-            self.replay_failed.store(!ok, Ordering::Relaxed);
-        }
-        if Row::Profile.requested(clicks, pressed(Row::Profile.key())) {
-            let b = !B.load(Ordering::Relaxed);
-            let saved = persist("profile.txt", if b { "B\n" } else { "A\n" }).is_ok();
-            if saved {
-                select(b);
-                self.stats_failed.store(false, Ordering::Relaxed);
-                self.refresh_failed.store(false, Ordering::Relaxed);
-            }
-            self.profile_failed.store(!saved, Ordering::Relaxed);
-        }
-        let (stats, fps) = names(B.load(Ordering::Relaxed));
-        if Row::Display.requested(clicks, pressed(Row::Display.key())) {
-            let next = view().next();
-            let saved = persist(stats, next.setting()).is_ok();
-            if saved {
-                VIEW.store(next as u8, Ordering::Relaxed);
-            }
-            self.stats_failed.store(!saved, Ordering::Relaxed);
-        }
-        if Row::Refresh.requested(clicks, pressed(Row::Refresh.key())) {
-            let next = policy().next();
-            let saved = persist(fps, next.setting()).is_ok();
-            if saved {
-                POLICY.store(next as u8, Ordering::Relaxed);
-            }
-            self.refresh_failed.store(!saved, Ordering::Relaxed);
-        }
-        if Row::Draft.requested(clicks, pressed(Row::Draft.key())) {
-            let next = if invalid_file() {
-                Mode::Days
+        let s = ui.state.saved;
+        // A click consumes the frame so a coincident shortcut cannot toggle twice.
+        let action = click.or_else(|| {
+            if calendar::replay_request(false, taps) {
+                Some(Action::Set(6, (pending_mode().other() == ReplayMode::Keep) as u8))
+            } else if pressed("F7") {
+                Some(Action::Set(7, 1 - s[1]))
+            } else if pressed("F8") {
+                Some(Action::Set(
+                    8,
+                    if invalid_file() { 0 } else { (s[2] + 1) % 3 },
+                ))
+            } else if pressed("F9") {
+                Some(Action::Set(9, view().next() as u8))
+            } else if pressed("F10") {
+                Some(Action::Set(10, policy().next() as u8))
             } else {
-                mode().next()
-            };
-            self.save_failed
-                .store(save(next).is_err(), Ordering::Relaxed);
+                None
+            }
+        });
+        if let Some(a) = action {
+            let failed = ui.act(a).is_err();
+            ui.state.record_save(a, failed);
+            ui.refresh();
+            ui.layout(ctx, true);
         }
     }
-
     fn post_render(&self, ctx: &mut StableClient<'_>) {
         if !self.showing.load(Ordering::Relaxed) {
             self.draw_clock(ctx);
-            return;
+        } else if ctx.can_draw() {
+            if let Ok(ui) = self.ui.lock() {
+                menu::draw(ctx, &ui.state);
+            }
         }
-        if !ctx.can_draw() {
-            return;
-        }
-        let ko = self.korean.load(Ordering::Relaxed);
-        let tr = |en: &'static str, kr: &'static str| if ko { kr } else { en };
-        let keep = keep_replays();
-        let next_keep = pending_mode() == ReplayMode::Keep;
-        let pending = next_keep != keep;
-        let selected = mode();
-        let draft = match selected {
-            Mode::Days => tr("Faster Days", "빠른 날짜 진행"),
-            Mode::Smart => tr("Smart Turbo", "스마트 터보"),
-            Mode::Full => tr("Full Turbo", "풀 터보"),
-        };
-        let replay = match (keep, next_keep) {
-            (false, false) => tr("Fast · fewer replays", "빠른 진행 · 일부 생략"),
-            (true, true) => tr("Keep game replays", "기본 리플레이 유지"),
-            (false, true) => tr("Keep after restart", "재시작 후 유지"),
-            (true, false) => tr("Fast after restart", "재시작 후 빠른 진행"),
-        };
-        let profile = if B.load(Ordering::Relaxed) {
-            tr("Profile B", "프로필 B")
-        } else {
-            tr("Profile A", "프로필 A")
-        };
-        let display = match view() {
-            View::Off => tr("Off", "꺼짐"),
-            View::Timer => tr("Timer", "타이머"),
-            View::Live => tr("Live dashboard", "실시간 현황"),
-            View::Guide => tr("Live + guide", "실시간 + 안내"),
-        };
-        let refresh = match policy() {
-            Policy::Default => tr("Default FPS", "기본 FPS"),
-            Policy::Fixed => tr("Fixed 8 FPS", "8 FPS 고정"),
-            Policy::Adaptive => tr("Adaptive", "자동 조절"),
-            Policy::Weekly => tr("Adaptive + weekly", "자동 조절 + 주간"),
-        };
-        const MINT: u32 = 0x64ecd2ff;
-        const WHITE: u32 = 0xf3f5f8ff;
-        const AMBER: u32 = 0xffbe72ff;
-        const DIM: u32 = 0xb6c5dbff;
-        let title = tr("TURBO SIM", "터보 시뮬레이션");
-        let label = |ctx: &mut StableClient<'_>,
-                     text: &str,
-                     x: f32,
-                     y: f32,
-                     w: f32,
-                     size: f32,
-                     align: TextAlignXV1,
-                     color: u32| {
-            ctx.draw_text(
-                "UI",
-                text,
-                "asset/base/font/set/bold",
-                (x, y, w, H),
-                5004,
-                size,
-                color,
-                align,
-                TextAlignYV1::Center,
-            );
-        };
-        use TextAlignXV1::{Center, Left, Right};
-        ctx.draw_rect("UI", X - 15., 681., W + 30., 361., 5000, 15., 0x0b101bf9);
-        ctx.draw_rect("UI", X + 7., 700., 5., 22., 5001, 2., MINT);
-        label(ctx, title, X + 24., 688., 240., 22., Left, WHITE);
-        label(
-            ctx,
-            tr("Click a row to change", "항목을 클릭하여 변경"),
-            X + 250.,
-            688.,
-            W - 260.,
-            18.,
-            Right,
-            DIM,
-        );
-        for row in ROWS {
-            let (name, value, failed) = match row {
-                Row::Replays => (
-                    tr("Simple replays", "간단 모드 리플레이"),
-                    replay,
-                    &self.replay_failed,
-                ),
-                Row::Profile => (
-                    tr("Display profile", "표시 프로필"),
-                    profile,
-                    &self.profile_failed,
-                ),
-                Row::Draft => (
-                    if keep {
-                        tr("Saved for Fast", "빠른 진행용 밴픽")
-                    } else {
-                        tr("Simple AI draft", "간단 모드 AI 밴픽")
-                    },
-                    draft,
-                    &self.save_failed,
-                ),
-                Row::Display => (
-                    tr("Calendar display", "날짜 진행 표시"),
-                    display,
-                    &self.stats_failed,
-                ),
-                Row::Refresh => (
-                    tr("Match wait", "경기 대기 중"),
-                    refresh,
-                    &self.refresh_failed,
-                ),
-            };
-            let y = row.y();
-            let failed = failed.load(Ordering::Relaxed);
-            let invalid = row == Row::Draft && invalid_file();
-            let warning = failed || invalid || (row == Row::Replays && pending);
-            let value = if failed {
-                tr("Save failed · retry", "저장 실패 · 다시 시도")
-            } else if invalid {
-                tr("Invalid · reset", "설정 오류 · 초기화")
-            } else {
-                value
-            };
-            ctx.draw_rect(
-                "UI",
-                X,
-                y,
-                W,
-                H,
-                5001,
-                8.,
-                if warning { 0x372c24ff } else { 0x1a2332ff },
-            );
-            ctx.draw_rect("UI", X + 10., y + 8., 57., H - 16., 5002, 5., 0x2c394dff);
-            label(ctx, row.key(), X + 10., y, 57., 17., Center, WHITE);
-            label(ctx, name, X + 82., y, 219., 19., Left, WHITE);
-            label(
-                ctx,
-                value,
-                X + 301.,
-                y,
-                W - 346.,
-                19.,
-                Right,
-                if warning { AMBER } else { MINT },
-            );
-            let tip = X + W - 17.;
-            let mid = y + H / 2.;
-            ctx.draw_line("UI", tip - 6., mid - 7., tip, mid, 2.2, 5003, DIM);
-            ctx.draw_line("UI", tip, mid, tip - 6., mid + 7., 2.2, 5003, DIM);
-        }
-        let hint = if pending {
-            tr(
-                "Click the replay row again to cancel the restart change.",
-                "리플레이 항목을 다시 클릭하면 변경을 취소합니다.",
-            )
-        } else if keep {
-            tr(
-                "Keep uses game AI. Saved drafts apply in Fast mode.",
-                "리플레이 유지 중에는 기존 AI가 밴픽을 결정합니다.",
-            )
-        } else {
-            selected.description(ko)
-        };
-        label(
-            ctx,
-            hint,
-            X,
-            995.,
-            W,
-            17.,
-            Center,
-            if pending { AMBER } else { DIM },
-        );
     }
 }

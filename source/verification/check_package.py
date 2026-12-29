@@ -56,9 +56,9 @@ with TemporaryDirectory() as tmp:
     image = pefile.PE(data=content, fast_load=True)
     assert image.FILE_HEADER.Machine == pefile.MACHINE_TYPE["IMAGE_FILE_MACHINE_AMD64"]
     assert image.is_dll()
-    for check in ("branch", "draft_pool", "draft_relay", "unit_lookup", "unit_id", "integer_sqrt"):
+    for check in ("branch", "draft_pool", "draft_relay", "unit_lookup", "unit_id", "integer_sqrt", "calculations"):
         cmd = [sys.executable, str(scripts / f"check_{check}.py"), str(args.game)]
-        if check in ("unit_lookup", "unit_id", "integer_sqrt"):
+        if check in ("unit_lookup", "unit_id", "integer_sqrt", "calculations"):
             cmd.append(str(dll))
         subprocess.run(cmd, check=True)
     print(f"PASS Turbo Sim {version}, Windows x64")
