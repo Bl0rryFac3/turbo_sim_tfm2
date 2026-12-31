@@ -14,17 +14,17 @@ from unicorn.x86_const import (
 if len(sys.argv) != 2:
     raise SystemExit("Usage: python check_branch.py <TeamfightManager2.exe>")
 original = Path(sys.argv[1]).read_bytes()
-assert hashlib.sha256(original).hexdigest() == "7aa5b1308f7527b7de09196ef351a5552546084d93130f5af46eb0f6f779c794"
+assert hashlib.sha256(original).hexdigest() == "a4e81ecf46ce8ef3e4537574e97e6ee02a4d2f9fd612da9cc826d529a9259435"
 pe = PE(data=original, fast_load=True)
 base = pe.OPTIONAL_HEADER.ImageBase
-site = 0x35b7085
+site = 0x36082e5
 offset = pe.get_offset_from_rva(site)
 before = original[offset:offset + 2]
 assert before == bytes.fromhex("7419")
 after = b"\xeb" + before[1:]
 instructions = list(Cs(CS_ARCH_X86, CS_MODE_64).disasm(after, base + site))
 assert [x.mnemonic for x in instructions] == ["jmp"]
-assert int(instructions[-1].op_str, 16) == base + 0x35b70a0
+assert int(instructions[-1].op_str, 16) == base + 0x3608300
 patched = original[:offset] + after + original[offset + len(before):]
 assert len(patched) == len(original)
 print(f"File offset 0x{offset:x} / {offset}")
@@ -34,8 +34,8 @@ print("SHA-256: ", hashlib.sha256(patched).hexdigest())
 
 # Execute the actual Windows x64 routing function with controlled inputs.
 # Fixture stubs supply the human-team list, regions and competition predicates.
-code_begin = 0x35b6d40
-code_end = 0x35b719d
+code_begin = 0x3607fa0
+code_end = 0x36083fd
 raw_begin = pe.get_offset_from_rva(code_begin)
 raw_end = raw_begin + code_end - code_begin
 game = 0x1000000
@@ -61,10 +61,10 @@ def evaluate(image, *, intensity=0, human=False, special=False, forced=False,
     vm.mem_map(stack, 0x10000)
     vm.mem_map(return_to, 0x1000)
     vm.mem_write(game + 0x737, bytes([intensity]))
-    vm.mem_write(server + 0x152c, bytes([forced]))
-    vm.mem_write(server + 0xd50, packed(server + 0x10000))
-    vm.mem_write(game + 0x19290, packed(mapped_hash + 0x100))
-    vm.mem_write(game + 0x192a8, packed(1))
+    vm.mem_write(server + 0x15fc, bytes([forced]))
+    vm.mem_write(server + 0xd40, packed(server + 0x10000))
+    vm.mem_write(game + 0xae0, packed(mapped_hash + 0x100))
+    vm.mem_write(game + 0xaf8, packed(1))
     vm.mem_write(mapped_hash + 0x100, b"\xff" * 16)
     # Pre-allocate one hash-table record with one team's known league.
     team_id = 22
@@ -87,11 +87,11 @@ def evaluate(image, *, intensity=0, human=False, special=False, forced=False,
     vm.mem_write(sp + 0x28, packed(team_id))
     vm.mem_write(sp + 0x30, packed(99))
     stubs = {
-        0x35b1360: lambda: int(special),
-        0x351f9d0: lambda: int(protected_competition),
-        0x351fe60: lambda: 0,
+        0x3601640: lambda: int(special),
+        0x34d3430: lambda: int(protected_competition),
+        0x34d38c0: lambda: 0,
         0x00128f0: lambda: 0,
-        0x1428140: lambda: int(protected_match),
+        0x15cc560: lambda: int(protected_match),
     }
 
     def vec(ptr):
@@ -99,8 +99,8 @@ def evaluate(image, *, intensity=0, human=False, special=False, forced=False,
         vm.mem_write(output, packed(1) + packed(ptr) + packed(1))
         return output
 
-    stubs[0x132fc50] = lambda: vec(human_ids)
-    stubs[0x22d57e0] = lambda: vec(regions)
+    stubs[0x1349b40] = lambda: vec(human_ids)
+    stubs[0x23bcbd0] = lambda: vec(regions)
     # Replace the known call sites with a mock followed by the normal return address.
     # The rest of the routing function (loops, conditions and epilogue) runs unmodified.
     for page in {(base + stub) & ~4095 for stub in stubs}:
@@ -110,14 +110,14 @@ def evaluate(image, *, intensity=0, human=False, special=False, forced=False,
 
     # 0.8 delegates both team lookups and the regional membership test.
     # Run those helpers from the verified image against the fixture table.
-    for start, end in [(0xa81870, 0xa8192f), (0x350de40, 0x350dee7)]:
+    for start, end in [(0xa071e0, 0xa0729f), (0x34cf3e0, 0x34cf488)]:
         vm.mem_map((base + start) & ~4095, 4096)
         vm.mem_write(base + start, pe.get_data(start, end - start))
 
     # Heap cleanup in the early human branch resolves these Win32 imports.
-    import_page = (base + 0x475dd28) & ~4095
+    import_page = (base + 0x4975d28) & ~4095
     vm.mem_map(import_page, 4096)
-    vm.mem_write(base + 0x475dd28, packed(return_to + 0x100) + packed(return_to + 0x100))
+    vm.mem_write(base + 0x4975d28, packed(return_to + 0x100) + packed(return_to + 0x100))
     vm.mem_write(return_to + 0x100, b"\xc3")
 
     def intercept(uc, address, size, _):

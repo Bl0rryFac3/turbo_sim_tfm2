@@ -64,6 +64,8 @@ struct Hud<'a, 'b> {
     ctx: &'a mut StableClient<'b>,
     theme: Theme,
     skin: Skin,
+    motion: crate::motion::Frame,
+    full: bool,
     ko: bool,
 }
 
@@ -97,7 +99,17 @@ impl Hud<'_, '_> {
     fn frame(&mut self, (x, y, w, h): Rect, color: u32) {
         let p = self.skin;
         let b = if self.theme == Theme::Night { 3. } else { 1.5 };
-        self.ctx.draw_rect("UI", x, y, w, h, BASE, p.round, p.edge);
+        let edge = if self.motion.entry < 1. {
+            let a = (1.-self.motion.entry) * 0.55;
+            let mut out=255;
+            for shift in [8u32,16,24] {
+                let l = ((p.edge>>shift)&255) as f32;
+                let h = ((p.accent>>shift)&255) as f32;
+                out |= ((l+(h-l)*a).round() as u32)<<shift;
+            }
+            out
+        } else { p.edge };
+        self.ctx.draw_rect("UI", x, y, w, h, BASE, p.round, edge);
         self.ctx.draw_rect(
             "UI",
             x + b,
@@ -111,7 +123,22 @@ impl Hud<'_, '_> {
     }
 
     fn logo(&mut self, x: f32, y: f32, size: f32) {
-        theme::logo(self.ctx, self.theme, x, y, size, BASE + 5);
+        let f = self.motion;
+        // Ease the emblem into its own allocation. Text and hit areas never move.
+        let slide = if self.full { (1. - f.entry) * 6. } else { 0. };
+        theme::animated_logo(self.ctx, self.theme, x, y + slide.round(), size, BASE + 5,
+            f.travel, f.running || (self.theme == Theme::Match && f.advancing), f.active);
+    }
+
+    // Accent appears as soon as control is restored. It does not imply a match win.
+    fn return_mark(&mut self, x: f32, y: f32, width: f32) {
+        let f = self.motion;
+        if !f.returning || !self.full || f.elapsed >= 680 { return; }
+        let a = crate::motion::ease(f.elapsed, 220);
+        let fade = 1.-crate::motion::ease(f.elapsed.saturating_sub(320), 360);
+        let c = (self.skin.accent & 0xffffff00) | (fade * 220.) as u32;
+        self.fill((x, y, (width * a).max(1.), 2.), c);
+
     }
 
     fn timer(&mut self, elapsed: u64) {
@@ -139,6 +166,9 @@ impl Hud<'_, '_> {
         let p = self.skin;
         let color = if warn { WARNING } else { p.text };
         self.frame((LEFT, y, WIDTH, 50.), p.bg);
+        if warn {
+            self.fill((LEFT+4., y+9., 3., 32.), WARNING);
+        }
         theme::glyph(
             self.ctx,
             11,
@@ -192,7 +222,7 @@ impl Hud<'_, '_> {
         let watch = self.tr("Elapsed", "경과 시간");
         let (head, col) = match self.theme {
             Theme::Match => {
-                self.logo(LEFT + 24., TOP + 12., 35.);
+                self.logo(LEFT + 21., TOP + 9., 41.);
                 self.text(
                     watch,
                     (LEFT + 25., TOP + 65., 160., 31.),
@@ -224,7 +254,7 @@ impl Hud<'_, '_> {
                         color,
                     );
                 }
-                self.logo(LEFT + 12., TOP + 42., 68.);
+                self.logo(LEFT + 7., TOP + 39., 75.);
                 self.text(
                     watch,
                     (LEFT + 89., TOP + 34., 144., 35.),
@@ -244,8 +274,9 @@ impl Hud<'_, '_> {
             Theme::Night => {
                 self.fill((LEFT + 3., TOP + 3., 231., high - 6.), 0x1b1d42ff);
                 let h = if footer { 103. } else { 61. };
-                theme::skyline(self.ctx, LEFT + 3., TOP + high - h - 3., 231., h, BASE + 4);
-                let size = if footer { 74. } else { 54. };
+                theme::animated_skyline(self.ctx, LEFT + 3., TOP + high - h - 3.,
+                    231., h, BASE + 4, self.motion.travel, true, self.full);
+                let size = if footer { 89. } else { 63. };
                 self.logo(LEFT + (237. - size) * 0.5, TOP + high - size - 7., size);
                 self.text(
                     watch,
@@ -295,6 +326,14 @@ impl Hud<'_, '_> {
             head
         };
         self.fill((start, TOP + 59., right - start, 1.5), p.edge);
+        if self.full && self.motion.waiting {
+            // Status lights only. The game owns the actual progress bar.
+            let lit = self.motion.elapsed / 360 % 3;
+            for i in 0..3 {
+                self.fill((right - 23. + 8. * i as f32, TOP + 57., 5., 5.),
+                    if i == lit { p.accent } else { p.dim });
+            }
+        }
         let stats = [
             (
                 if bar_check {
@@ -426,6 +465,7 @@ impl Hud<'_, '_> {
         };
         if w < 296. {
             self.frame((x, 8., w, 64.), bg);
+            self.return_mark(x+8., 67., w-16.);
             let size = if w < 137. {
                 if self.ko {
                     12.
@@ -452,6 +492,7 @@ impl Hud<'_, '_> {
             return;
         }
         self.frame((x, 17., w, 46.), bg);
+        self.return_mark(x+8., 59., w-16.);
         self.logo(x + 15., 26., 27.);
         self.text(
             title,
@@ -509,6 +550,7 @@ impl Hud<'_, '_> {
     fn summary(&mut self, d: &Dashboard, y: f32, h: f32, t: u64, bar: bool) {
         let p = self.skin;
         self.frame((SX, y, SW, h), p.panel);
+        self.return_mark(SX+10., y+h-6., SW-20.);
         if self.theme == Theme::Wing {
             self.fill((SX, y, 4., h), p.accent);
         }
@@ -610,13 +652,22 @@ impl Dashboard {
         theme: Theme,
         pinned: Option<u64>,
     ) {
+        let now = Instant::now();
+        let mode = crate::motion::mode();
+        // Include the current partial wait, otherwise travel can jitter between
+        // two governor samples. This is local to rendering, not time accounting.
+        let visible_wait = self.wait + self.last_frame.map_or(Duration::ZERO,
+            |at| now.saturating_duration_since(at));
         let mut hud = Hud {
+            motion: crate::motion::Frame::sample(mode, self.clock, now,
+                visible_wait, self.last_frame.is_some()),
+            full: mode == crate::motion::Mode::Full,
             ctx,
             ko,
             theme,
             skin: Skin::for_theme(theme),
         };
-        let tick = self.clock.display(Instant::now());
+        let tick = self.clock.display(now);
         let guide = self.guide.line.as_ref().filter(|_| view == View::Guide);
         if let Some((true, t)) = tick {
             if let Some((line, warn)) = guide {

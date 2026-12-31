@@ -1,4 +1,4 @@
-"""Check the 0.8.0 CALL sites and emulate the exact Turbo draft assembly."""
+"""Check the 0.8.1 CALL sites and emulate the exact Turbo draft assembly."""
 import hashlib
 from pathlib import Path
 import struct
@@ -17,16 +17,16 @@ if len(sys.argv) != 2:
     raise SystemExit("Usage: python check_draft_relay.py <TeamfightManager2.exe>")
 
 exe = Path(sys.argv[1]).read_bytes()
-assert hashlib.sha256(exe).hexdigest() == "7aa5b1308f7527b7de09196ef351a5552546084d93130f5af46eb0f6f779c794"
+assert hashlib.sha256(exe).hexdigest() == "a4e81ecf46ce8ef3e4537574e97e6ee02a4d2f9fd612da9cc826d529a9259435"
 game_pe = pefile.PE(data=exe, fast_load=True)
 game_base = game_pe.OPTIONAL_HEADER.ImageBase
-route_rva = 0x35b6d40
+route_rva = 0x3607fa0
 assert game_pe.get_data(route_rva, 19) == bytes.fromhex("5541574156415541545657534881ec98000000")
 route_address = game_base + route_rva
 call_sites = {
-    0x359abdf: (bytes.fromhex("e84fa30801"), 0x4624f33, 0xa730),
-    0x359adf8: (bytes.fromhex("e8e327b2ff"), 0x30bd5e0, 1),
-    0x35a33cc: (bytes.fromhex("e80fa2b1ff"), 0x30bd5e0, 0x11223302),
+    0x35ebf4e: (bytes.fromhex("e820be2401"), 0x4837d73, 0x7340),
+    0x35ec3bd: (bytes.fromhex("e8eef13800"), 0x397b5b0, 1),
+    0x35f4a6e: (bytes.fromhex("e83d6b3800"), 0x397b5b0, 0x11223302),
 }
 for site, (expected, callee, _) in call_sites.items():
     assert (site & 0xfff) + len(expected) <= 0x1000
@@ -36,7 +36,7 @@ for site, (expected, callee, _) in call_sites.items():
 
 stub_base = 0x180000000
 globals_base = stub_base + 0x1000
-relay_base = game_base + 0x6330000
+relay_base = game_base + 0x6580000
 assembly = Path(__file__).resolve().parent.parent / "src" / "draft.s"
 with tempfile.TemporaryDirectory() as tmp_name:
     tmp = Path(tmp_name)
@@ -81,26 +81,26 @@ def evaluate(site_rva, *, human_team=77, human_count=1, team_a=44, team_b=45,
     vm.mem_write(site, b"\xe8" + struct.pack("<i", relay_base - site - 5))
     vm.mem_write(expected_callee, b"\xc3")
     vm.mem_write(route_address, b"\xc3")
-    vm.mem_write(globals_base, struct.pack("<4Q", game_base + 0x4624f33, game_base + 0x30bd5e0,
+    vm.mem_write(globals_base, struct.pack("<4Q", game_base + 0x4837d73, game_base + 0x397b5b0,
                                            0, route_address))
 
     scratch = 0x01000000
-    vm.mem_map(scratch, 0x40000)
+    vm.mem_map(scratch, 0x50000)
     job = scratch + 0x1000
     db = scratch + 0x2000
     server = scratch + 0x3000
     controls = scratch + 0x6000
     frame = scratch + 0x10000
-    stack = scratch + 0x38000
-    vm.mem_write(frame + 0x23e18, qword(db if valid_database else 0))
-    vm.mem_write(frame + 0x23e00, qword(server if valid_context else 0))
+    stack = scratch + 0x48000
+    vm.mem_write(frame + 0x2e358, qword(db if valid_database else 0))
+    vm.mem_write(frame + 0x2e348, qword(server if valid_context else 0))
     vm.mem_write(db + 0x737, bytes([intensity]))
     vm.mem_write(db + 0x740, bytes([role]))
-    vm.mem_write(server + 0xd68, qword(human_count))
-    vm.mem_write(server + 0xd58, qword(bucket_mask))
-    vm.mem_write(server + 0xd50, qword(controls if valid_table else 0))
-    vm.mem_write(server + 0x1528, bytes([mode_a]))
-    vm.mem_write(server + 0x152c, bytes([mode_b]))
+    vm.mem_write(server + 0xd58, qword(human_count))
+    vm.mem_write(server + 0xd48, qword(bucket_mask))
+    vm.mem_write(server + 0xd40, qword(controls if valid_table else 0))
+    vm.mem_write(server + 0x15f8, bytes([mode_a]))
+    vm.mem_write(server + 0x15fc, bytes([mode_b]))
     vm.mem_write(controls, b"\xff" * 4096)
     if bucket is not None:
         vm.mem_write(controls + bucket, b"\x40")
@@ -111,10 +111,10 @@ def evaluate(site_rva, *, human_team=77, human_count=1, team_a=44, team_b=45,
     vm.mem_write(job + 0x88, qword(picks[0]))
     vm.mem_write(job + 0xa0, qword(picks[1]))
     fixture_id = 32
-    vm.mem_write(job + 0x1b8, qword(fixture_type) + qword(fixture_id))
-    vm.mem_write(job + 0x258, qword(team_a) + qword(team_b))
-    vm.mem_write(job + 0x26b, bytes([existing_flag]))
-    job_before = bytes(vm.mem_read(job, 0x270))
+    vm.mem_write(job + 0x1e0, qword(fixture_type) + qword(fixture_id))
+    vm.mem_write(job + 0x288, qword(team_a) + qword(team_b))
+    vm.mem_write(job + 0x29b, bytes([existing_flag]))
+    job_before = bytes(vm.mem_read(job, 0x2a0))
     expected_regs = {
         UC_X86_REG_RBP: frame, UC_X86_REG_RBX: 0x1350, UC_X86_REG_RCX: 0x2340,
         UC_X86_REG_RDX: job, UC_X86_REG_R8: r8, UC_X86_REG_R9: 0x3210,
@@ -149,8 +149,8 @@ def evaluate(site_rva, *, human_team=77, human_count=1, team_a=44, team_b=45,
     for register, value in expected_regs.items():
         assert vm.reg_read(register) == value
     job_after = bytes(vm.mem_read(job, len(job_before)))
-    assert job_before[:0x26b] == job_after[:0x26b] and job_before[0x26c:] == job_after[0x26c:]
-    return job_after[0x26b], int.from_bytes(vm.mem_read(globals_base + 16, 8), "little")
+    assert job_before[:0x29b] == job_after[:0x29b] and job_before[0x29c:] == job_after[0x29c:]
+    return job_after[0x29b], int.from_bytes(vm.mem_read(globals_base + 16, 8), "little")
 
 
 cases = [

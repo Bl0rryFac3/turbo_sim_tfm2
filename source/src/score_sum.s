@@ -1,4 +1,4 @@
-// 0.8.0 has already checked the index in A and B. The incoming values are
+// 0.8.1 has already checked the index in A and B. The incoming values are
 // R8 = A, RAX = len(A), R9 = len(B), XMM1 = A[index]. All arrays stay
 // immutable until the game uses the three totals to finish this score.
 // The original Win64 frame has 32 bytes of unused outgoing argument space.
@@ -89,7 +89,7 @@ tfm2_score_sum:
     cmp rdx, r9
     // Preserve the original bounds error path for an invalid C index.
     .byte 0x0f, 0x83
-    .long 0x16a9e53 - (0x16a9a6b + (. - tfm2_score_sum) + 4)
+    .long 0x2258a13 - (0x225862b + (. - tfm2_score_sum) + 4)
     mov r11, [rcx + 0xd50]
     xor esi, esi
 

@@ -1,185 +1,166 @@
-Turbo Sim 1.6.0
-Teamfight Manager 2 0.8.0 for Windows x64
+Turbo Sim 1.7.0
+Teamfight Manager 2 0.8.1 for Windows x64
+
+If you still play 0.8.0, use Turbo Sim 1.6.0.
+If you use Watch or Highlights, read the replay settings before advancing.
 
 INSTALL OR UPDATE
-1. Close the game and back up your saves. If you're updating, move the
-   old Turbo Sim or Faster Days folder out of mods. Keep it as a backup.
-2. Extract Turbo_Sim-1.6.0-TFM2-0.8.0-Windows-x64.zip. Copy the entire
-   Turbo_Sim folder into the game's mods folder. Check the path below.
-   There should be only one Turbo_Sim folder.
+
+1. Close the game and back up your saves. Move any existing Turbo Sim or
+   Faster Days folder out of mods. Keep the old folder for its settings.
+2. Extract Turbo_Sim-1.7.0.zip and copy the entire Turbo_Sim folder into
+   the game's mods folder. Check that the DLL is one folder below mods.
 
    mods/Turbo_Sim/Turbo_Sim.dll
 
-3. To keep your 1.5.0 settings, copy the following files from the old
-   Turbo_Sim folder into the new one before launching the game.
+3. To keep your 1.6.0 preferences, copy only these files from your old
+   Turbo_Sim folder, where present. Skip this step for a fresh start.
 
-   replays.txt    turbo.txt      profile.txt     target.txt
-   stats.txt      stats_b.txt    wait_fps.txt    wait_fps_b.txt
+   replays.txt   turbo.txt       profile.txt    target.txt
+   stats.txt     stats_b.txt     wait_fps.txt   wait_fps_b.txt
+   theme.txt     last_advance.txt
 
-   Skip this step for the new defaults. Leave the new DLL, mod.mod_info
-   and installation guides in place.
-4. Enable Turbo Sim in the Mods menu and restart the game. Close any
-   open dialogs on the title screen. Click Settings on the Turbo Sim
-   banner at the bottom left. Check Replays and AI draft.
-5. Load a copy of your save first. If you see a mod version warning,
-   check the listed changes. Keep other mods required by the save.
+4. Enable Turbo Sim in Mods and restart the game. Close any open dialogs
+   on the title screen. Click Settings on the Turbo Sim banner at the
+   bottom left. Check Replays and AI draft before loading a career.
+5. Try a copy of your save first. If the game reports a mod version
+   change, check the list. Keep any other mods your save requires.
 
-CHOOSE A THEME
-Open Appearance, select a theme and click Apply. Cancel keeps your
-previous theme. Changing the theme leaves all simulation settings alone.
+THEMES AND MOTION
 
-  Match Clock   Compact calendar
-  Wingbeat      Racing stopwatch, selected on a fresh install
-  Night Relay   Pixel skyline with a menu down the left side
+Open Settings → Appearance on the title screen. Select a theme and a
+motion level to preview them. Apply saves both. Cancel discards the preview.
 
-In Match Clock and Wingbeat, click a setting to see its choices. Use
-All settings to go back. In Night Relay, pick a category on the left.
-Click a choice to save it. Use the X to close the panel. F6 through F10
-work on the title screen only. Your saved settings apply during play.
+  Match Clock   A compact calendar that turns into a clock during an advance
+  Wingbeat      A winged stopwatch. This is the default theme.
+  Night Relay   A running rabbit against a scrolling city skyline
 
-KEEP YOUR LAST TIME ON SCREEN
-Turn on Show last advance in Settings. In Night Relay, open Last advance
-and choose On. This switch starts off and works with any display preset,
-even when While simulating is Off. It has no keyboard shortcut.
+  Full          Animated theme artwork and transitions. This is the default.
+  Reduced       Still artwork with brief fades
+  Off           Instant changes with no Turbo Sim animation
 
-When the calendar closes, look for Last sim time in the sidebar or
-header. The number is real time spent advancing the calendar, in minutes,
-seconds and tenths. For example, 0:53.1 means 53.1 seconds. If you press
-Stop, the timer keeps running until the calendar panel closes.
+Motion leaves the timer, reminders and simulation settings alone.
+The game's own background can still move. To see the artwork during an
+advance on a fresh install, press F7 once on the title screen.
 
-The next measured advance replaces the time. Leaving the career clears
-it. The panel may hide while a different screen is open or if there is
-no room beside the game controls. Turn Show last advance off to hide
-the persistent time. F9 still controls the usual five-second summary.
+TITLE SCREEN CONTROLS
 
-TITLE SETTINGS
-F6   Replays             Fast (fewer replays) or Keep replays
-F7   Display presets     Two saved combinations of F9 and F10
-F8   AI draft            Faster Days, Smart Turbo or Full Turbo
-F9   While simulating    Off, Timer, Live dashboard or Dashboard with reminders
-F10  FPS while waiting   Game default, Fixed 8 FPS, Automatic or
-                         Auto for match and weekly waits
+Click a setting or use these shortcuts on the title screen. In Night Relay,
+choose a category on the left. The shortcuts are inactive during a career.
 
-On a fresh install, the first display preset uses Off and Game default.
-Press F7 once for Live dashboard and Automatic. F9 and F10 changes update
-only the selected preset. Check the descriptions to see what each preset
-contains. Replays, AI draft, the theme and Show last advance apply to both.
+  F6   Replays             Fast (fewer replays) or Keep replays
+  F7   Display presets     Switch between two saved pairs of F9 and F10
+  F8   AI draft            Faster Days, Smart Turbo or Full Turbo
+  F9   While simulating    Off, Timer, Live dashboard or Dashboard with reminders
+  F10  FPS while waiting   Game default, Fixed 8 FPS, Automatic or
+                           Auto for match and weekly waits
+
+Preset 1 starts with Off and Game default. Preset 2 starts with Live
+dashboard and Automatic. F9 and F10 update only the selected preset.
+The theme, motion, replay and draft choices apply to both.
 
 REPLAYS AND AI DRAFTS
-Fast is the default. In Simple mode, eligible AI matches can have scores
-without a replay, including matches in your region. All three draft options
-use this faster match handling. For the game's usual replays and AI drafts,
-choose Keep replays. Close and reopen the game to apply an F6 change.
-Press F6 again before restarting if you want to cancel the change.
 
-Keep replays leaves the game's replay rules in place. The game still
-decides which matches have replays. You can use the dashboard, FPS settings
-and calculation optimizations with Keep. The Saved for Fast row stores
-your draft choice for the next time you switch to Fast.
+Fast is the default. In Simple mode, some AI matches can have a score
+without a replay, even in your region. This applies to all three F8 options.
+For the game's usual replay coverage and AI drafts, choose Keep replays
+and restart the game. The game still decides which matches have replays.
+Changing F6 cannot restore a missing replay. Replaying an older save may
+produce a different result.
+
+Every F6 change requires a restart. Selecting the original value before
+restarting cancels the change. With Keep replays, F8 saves your choice
+for the next time you use Fast. Dashboard and FPS controls still work.
 
 With Fast in Simple mode, F8 controls eligible background drafts.
-  Faster Days   The default. The game AI makes every pick and ban.
+
+  Faster Days   The game AI makes every pick and ban. This is the default.
   Smart Turbo   Random legal choices while both teams have 1 to 3 picks.
                 The game AI decides the rest.
   Full Turbo    Random legal choices throughout eligible drafts.
 
-These shortcuts leave your team's drafts and fully simulated Reporter
-drafts alone. Bans and Fearless rules still apply. Random choices can
-change results, match lengths and standings. Drafts can take longer
-when more champions are available.
-To keep the usual AI, use Faster Days or Keep replays.
+Your team's drafts and fully simulated matches in Reporter keep their
+normal AI. Bans and Fearless rules still apply. Random choices can affect
+results, match lengths and standings.
 
-No setting restores a missing replay. You can load a backup from before
-the advance and play it again. Scores and standings can change on a rerun.
+Normal (Moderate) and Detailed use the game's usual AI and simulation
+detail. If you switch away from Simple, save and restart before advancing
+to avoid carrying Simple draft choices into the next advance.
 
-Normal (Moderate) and Detailed keep their usual AI and simulation detail.
-After changing intensity from Simple, save and restart before advancing.
-Earlier tests found that advancing immediately could still use some Simple
-draft choices.
+TIMER AND DASHBOARD
 
-READ THE DASHBOARD
-Timer shows elapsed time. Live dashboard adds detail during an advance.
-  Match wait             Time spent waiting for other matches
-  Bar pause              Time in a detected weekly progress pause
-  Time at FPS limit      Time with the refresh limit active
-  Random picks and bans  Shortcut decisions observed during this advance
-  Recent sim times       Up to three previous dashboard times, including stops
+Timer shows the elapsed time. Live dashboard adds match waits, weekly bar
+pauses, time at the FPS limit, random draft choices and up to three recent
+times. When the game supplies reliable records, the summary can show the
+date reached and the number of scheduled matches that finished. A series
+counts once. The count can include other teams.
 
-The summary can show the date and time reached once the game reports a
-later time twice in a row. Matches finished counts scheduled matches that
-finished during the advance, including other teams. A series counts once.
-Practice matches, solo queue and unfinished matches are excluded. The
-count may be zero. If records cannot be checked, earlier matches are
-pending, the schedule changes or the advance goes beyond the first seven
-calendar days, the count stays hidden. Use Timer or Off to skip these checks.
+Turn on Show last advance in Settings to keep the last sim time in the
+sidebar or header. In Night Relay, choose Last advance → On. This starts
+off and works even with F9 set to Off. The usual five-second summary still
+follows F9.
 
-REMINDERS AND MANUAL STOP
-Choose Dashboard with reminders under While simulating. With target.txt
-set to home, Turbo Sim shows the first visible Home item at the start and
-checks Home again on return. A listed match may finish before you return.
+The clock runs until the calendar panel closes, including time after
+you press Stop. A reading of 0:53.1 means 53.1 seconds. The next advance
+replaces it. Leaving the career clears it. The time can hide on screens
+with limited space.
 
-For a reminder at a specific game time, close the game. Replace home in
-target.txt with one date and time in YYYY-MM-DD HH:MM format, for example
+CALENDAR REMINDERS
+
+Choose Dashboard with reminders under F9. With target.txt set to home,
+Turbo Sim checks the first visible Home item before and after the advance.
+
+To set a reminder, close the game and replace home in target.txt with a
+single in-game date and time in YYYY-MM-DD HH:MM format, for example
 2026-02-06 16:30. This applies to all careers using reminders. Restore
-home to clear the date or choose another F9 option to hide reminders.
+home to clear the date.
 
-On the first day and the next six days, the centered calendar panel checks
-the weekday, day number and time. An amber reminder means the time was
-reached or passed on the matching day. Check the month and year yourself.
-The game reports them only on return. For more distant goals, the live
-alert waits until the date is in range. On the weekly strip, check the
-result afterward. It compares the settled return time with your target.
+On the centered calendar panel, the live alert checks the weekday, day
+number and time within a seven-day window. Confirm the month and year
+yourself. An amber alert means the target time was reached or passed on
+the matching day. On the weekly strip, check the comparison on return.
 
-Press Stop yourself. Allow extra time for pending work. The calendar can
-keep advancing after a click. Turbo Sim cannot schedule a stop, dismiss a
-prompt, make a decision for you or detect when research is complete.
+Press Stop yourself. Allow time for pending matches to finish. The game
+can advance past your target. Reminders never stop the calendar for you.
 
 FPS WHILE WAITING
-Automatic checks game CPU use during centered match waits. Game CPU
-estimates cores in use, including rendering. For example, 2.5 cores means
-about 2.5 seconds of game CPU time per second of elapsed time. Automatic
-targets 12 FPS under load and can drop to 5 FPS under heavier load.
-At 5 FPS, the display refreshes about every 200 ms. Stop may feel slower.
 
-Auto for match and weekly waits also checks load when a partially filled
-weekly progress bar stays still for 1.5 seconds. A moving, missing, empty
-or full bar ends that limit. A pause alone cannot identify the cause.
+Automatic can lower the refresh rate to 12 or 5 FPS under load during
+match waits. Auto for match and weekly waits also checks CPU load when a
+partially filled weekly bar stays still for 1.5 seconds. Fixed 8 FPS
+applies to match waits only. If Stop feels slow, try Game default.
+Time at the FPS limit measures how long the limit was active.
 
-Fixed 8 FPS limits match waits only. Game default leaves refresh timing
-alone. Late frames get no extra delay. No setting raises the global FPS
-limit. Time at the limit cannot tell you how much time you saved.
+SETTINGS FILES AND TROUBLESHOOTING
 
-SETTINGS FILES
-Close the game before editing. Settings are plain text in Turbo_Sim.
-Turbo Sim creates theme.txt and last_advance.txt when you save those
-options. Without these files, Wingbeat and Off apply.
+Close the game before editing the plain text files in Turbo_Sim. If
+theme.txt, motion.txt or last_advance.txt is missing, the defaults are
+Wingbeat, Full and Off respectively. You can create the files yourself.
+
   theme.txt          match, wing or night
+  motion.txt         full, reduced or off
   last_advance.txt   on or off
-  replays.txt        fast or keep, restart required
-  turbo.txt          off for Faster Days, smart for Smart Turbo, on for Full
-  profile.txt        A for the first preset, B for the second
-  stats.txt          off, on, live or guide for the first preset
-  wait_fps.txt       off, 8, auto or weekly for the first preset
-  stats_b.txt        same display values for the second preset
-  wait_fps_b.txt     same FPS values for the second preset
-  target.txt         home or a reminder date and time
+  replays.txt        fast or keep
+  turbo.txt          off for Faster Days, smart for Smart Turbo, on for Full Turbo
+  profile.txt        A for Preset 1, B for Preset 2
+  stats.txt          off, on, live or guide for Preset 1
+  stats_b.txt        same display values for Preset 2
+  wait_fps.txt       off, 8, auto or weekly for Preset 1
+  wait_fps_b.txt     same FPS values for Preset 2
+  target.txt         home or an in-game date and time
 
-A missing replays.txt uses fast. An invalid value uses keep. An invalid
-turbo.txt uses Faster Days. Set Turbo.cmd is another way to change F8
-while the game is closed. If saving fails, check folder write access.
+A missing replays.txt uses Fast. An invalid value uses Keep replays.
+Set Turbo.cmd can also change the AI draft setting while the game is closed.
+
+If the banner is missing, check the game version, folder path and Mods
+menu, then restart. Turbo Sim checks the game executable at startup.
+A game update may require a new mod version. If choices do not save,
+check that the Turbo_Sim folder is writable.
+
+Advance times vary with your PC and schedule. Multiplayer is untested.
 
 DISABLE OR REMOVE
+
 Close the game. Set enabled.txt to off or move Turbo_Sim out of mods.
 Restart the game. Set enabled.txt to on to re-enable an installed copy.
-Turbo Sim leaves the game executable on disk intact. Removing the mod
-cannot reverse matches already played.
-
-COMPATIBILITY AND PERFORMANCE
-Turbo Sim checks the Windows x64 game executable at startup. A game update
-may require a new version of the mod. No other mod is required. Multiplayer
-has not been tested.
-
-Version 1.6.0 reduces repeated work when the AI checks draft lineups and
-adds up scores, and when units look for nearby targets. Calendar time
-still depends on your PC, the schedule, the active champion pool and how
-long each match takes. Long waits are still possible in Reporter mode.
+Removing Turbo Sim cannot undo completed matches.

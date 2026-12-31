@@ -17,9 +17,10 @@ from unicorn.x86_const import (
     UC_X86_REG_MXCSR as CSR,
 )
 
-assert __debug__
+if not __debug__:
+    raise SystemExit("Run with Python assertions enabled.")
 game, dll = [Path(s).read_bytes() for s in sys.argv[1:]]
-assert sha256(game).hexdigest() == "7aa5b1308f7527b7de09196ef351a5552546084d93130f5af46eb0f6f779c794"
+assert sha256(game).hexdigest() == "a4e81ecf46ce8ef3e4537574e97e6ee02a4d2f9fd612da9cc826d529a9259435"
 image = pefile.PE(data=game, fast_load=True)
 stack, done, base = 0x150808, 0x170000, 0x200000
 read = UC_PROT_READ
@@ -60,7 +61,7 @@ def invoke(vm, start, pointer, length, stop=done):
 
 
 def coverage():
-    start = 0x169fdd0
+    start = 0x224ea70
     stock, fast = machines("coverage", start, 554, 4, 224)
     # Reject any read past the last byte. An empty slice is never readable.
     end = base + 0x2000
@@ -99,54 +100,47 @@ def coverage():
 
 
 def unit_state():
-    start, invalid = 0x1c02aa0, 0x1c02b0e
-    stock, fast = machines("unit_state", start, 132, 4, 99)
-    table, units = 0x300000, 0x400000
-    for vm in (stock, fast):
-        vm.mem_map(table, 4096, read)
-        vm.mem_map(units, 0x80000, read)
+    """0.8.1 indexes a per-unit bit mask in both layouts. Keep the native logic."""
+    assert bytes.fromhex("4c3b81200800007348488b8118080000") not in dll
+    table = 0x300000
     n = 0
-    for length in [0, 1, 25, 123, 256]:
-        for key in [0, 1, max(0, length-1), length, 2**64-1]:
-            for slot in [0, 1, 25, 255, 0xfffffffe, 0xffffffff]:
-                for count in [0, 25, 256, 2**32 if slot == 0xffffffff else 10]:
-                    for side in [0, 1, 2, 2**64-1]:
-                        for value in [0, 1, 2**63]:
-                            hit = key < length and slot != 0xffffffff and slot < count
-                            stop = invalid if hit and side > 1 else done
-                            results = []
-                            for vm in (stock, fast):
-                                vm.mem_write(base + 0x800, pack("<5Q", units if hit else 0,
-                                             count, 0, table if key < length else 0, length))
-                                if key < length:
-                                    vm.mem_write(table + 4*key, pack("<I", slot))
-                                if hit and side < 2:
-                                    vm.mem_write(units + slot*0x788 + 0x80 + side*24, pack("<Q", value))
-                                vm.reg_write(R8, key)
-                                out = invoke(vm, start, base, side, stop)
-                                if stop == done:
-                                    assert (out & 255) == int(hit and value == 0)
-                                results.append((out, vm.reg_read(R8), vm.reg_read(SP), vm.reg_read(CX)))
-                            assert results[0] == results[1]
-                            n += 1
-    print(f"PASS {n} unit state checks including invalid sides, sparse and missing units")
+    for start, offset in [(0x17c5f40, 0xef20), (0x17c07c0, 0xf1e0)]:
+        vm = Uc(UC_ARCH_X86, UC_MODE_64)
+        vm.mem_map(start & ~4095, 4096, read | UC_PROT_EXEC)
+        vm.mem_write(start, image.get_data(start, 36))
+        vm.mem_map(stack & ~4095, 4096)
+        vm.mem_write(stack, pack("<Q", done))
+        vm.mem_map(base, 0x10000, read)
+        vm.mem_map(table, 0x1000, read)
+        vm.mem_write(table, bytes(range(256)))
+        for length in [0, 1, 25, 123, 256]:
+            for key in [*range(256), 256, 2**64-1]:
+                # Leave the pointer unmapped for absent entries.
+                vm.mem_write(base + offset, pack("<QQ", table if key < length else 0, length))
+                for side in [0, 1, 2, 7, 8, 2**64-1]:
+                    vm.reg_write(R8, key)
+                    out = invoke(vm, start, base, side)
+                    expected = (key >> (side & 7)) & 1 if key < length else 0
+                    assert (out & 255) == expected
+                    n += 1
+    print(f"PASS {n} native unit state checks across both layouts including absent entries")
 
 
 def scores():
-    start = 0x16a9a00
+    start = 0x22585c0
     stock, fast = machines("score_sum", start, 1127, 0x6b, 712)
     # All scalar literals, including the sign of zero, agree with the host.
     for address, bits in [
-        (0x47b14d0, 0x80000000), (0x4846e20, 0x40a00000),
-        (0x47af808, 0x43960000), (0x479e3f0, 0xbf800000),
-        (0x4796790, 0x3f000000),
+        (0x49c9990, 0x80000000), (0x4a669b0, 0x40a00000),
+        (0x49c7768, 0x43960000), (0x49b64b0, 0xbf800000),
+        (0x49ae850, 0x3f000000),
     ]:
         assert image.get_data(address, 4) == pack("<I", bits)
     for vm in (stock, fast):
-        # Map only the constants referenced by this 0.8.0 function.
-        vm.mem_map(0x4760000, 0x1a0000, read)
-        vm.mem_write(0x4760000, image.get_data(0x4760000, 0x1a0000))
-        vm.mem_map(0x300000, 0x50000, read)
+        # Map only the constants referenced by this 0.8.1 function.
+        vm.mem_map(0x49a0000, 0xd0000, read)
+        vm.mem_write(0x49a0000, image.get_data(0x49a0000, 0xd0000))
+        vm.mem_map(0x300000, 0x80000, read)
     n = 0
     for count in (1, 2, 3, 4, 5, 7, 8, 9, 15, 16, 24, 25, 80, 114, 118, 123, 128, 255, 1024):
         for i in range(32):
@@ -196,133 +190,160 @@ def scores():
             vm.mem_write(base + 0xd50, pack("<QQ", 0, index))
             vm.mem_write(0x300000 + index * 4, pack("<f", 8.0))
             vm.reg_write(CSR, 0x1f80)
-            invoke(vm, start, base, index, 0x16a9e53)
+            invoke(vm, start, base, index, 0x2258a13)
     print("PASS 5 out-of-range score checks")
     print(f"PASS {n} draft scores and FP status comparisons across four rounding modes")
 
+    # When the fourth score array is absent, the host uses an additional
+    # statistics routine. Exercise its standard path using the actual body.
+    from unicorn.x86_const import (
+        UC_X86_REG_XMM7 as X7, UC_X86_REG_XMM8 as X8, UC_X86_REG_XMM9 as X9,
+        UC_X86_REG_XMM10 as X10, UC_X86_REG_XMM11 as X11,
+    )
+    for vm in (stock, fast):
+        vm.mem_map(0x2249000, 4096, read | UC_PROT_EXEC)
+        vm.mem_write(0x2249500, image.get_data(0x2249500, 0x3f9))
+        vm.mem_write(base + 0x1068, pack("<QQ", 0, 0))
+        vm.mem_write(base + 0xc30, pack("<QQ", 0, 0))
+    fallback_rng = random.Random(160)
+    n = 0
+    sentinels = {k: fallback_rng.getrandbits(128) for k in (X6, X7, X8, X9, X10, X11)}
+    sentinels[SI] = fallback_rng.getrandbits(64)
+    for length in (1, 3, 4, 7, 9, 13, 30, 64, 123, 124, 257):
+        for mode in range(16):
+            index = fallback_rng.randrange(length)
+            for j, off in enumerate((0xd38, 0xd20, 0xd50, 0x8, 0x20, 0xdf8, 0xe10)):
+                count = length + (mode & 1 if j == 2 else 0)
+                if j >= 5 and mode & 2:
+                    count = 0
+                loc = 0x300000 + j * 0x10000 if count else 0
+                fs = [fallback_rng.uniform(-1, 10) for _ in range(count)]
+                if j == 0:
+                    fs[index] = 2 if mode & 4 else 12
+                if j in (1, 2) and mode & 8:
+                    fs[-1] = [float("inf"), float("nan")][j-1]
+                for vm in (stock, fast):
+                    vm.mem_write(base + off, pack("<QQ", loc, count))
+                    if count:
+                        vm.mem_write(loc, pack(f"<{count}f", *fs))
+            for rounding in (0, 0x2000, 0x4000, 0x6000):
+                results = []
+                for vm in (stock, fast):
+                    vm.reg_write(CSR, 0x1f80 | rounding | (mode << 2 & 0x3f))
+                    for reg, val in sentinels.items():
+                        vm.reg_write(reg, val)
+                    invoke(vm, start, base, index)
+                    assert all(vm.reg_read(reg) == val for reg, val in sentinels.items())
+                    results.append((vm.reg_read(X0) & 0xffffffff, vm.reg_read(CSR)))
+                assert results[0] == results[1], (length, mode, index, rounding, results)
+                n += 1
+    print(f"PASS {n} fallback scores including preservation of XMM6 through XMM11")
+
 
 def nearby():
-    """Use the host's five-cell ordering, then check against a separate model."""
+    """Compare 0.8.1's native five-cell scan with a model of sparse ID resolution."""
     from unicorn.x86_const import (
-        UC_X86_REG_RBX as BX, UC_X86_REG_RBP as BP, UC_X86_REG_RDI as DI,
-        UC_X86_REG_R11 as R11, UC_X86_REG_R12 as R12, UC_X86_REG_R13 as R13,
-        UC_X86_REG_R14 as R14, UC_X86_REG_R15 as R15,
+        UC_X86_REG_RBX as BX, UC_X86_REG_RBP as BP, UC_X86_REG_R9 as R9,
+        UC_X86_REG_R10 as R10, UC_X86_REG_R11 as R11,
     )
     from struct import unpack
-    start, end, bad = 0x1c05b99, 0x1c05dd0, 0x1c0638a
-    grid, ids, positions = 0x300000, 0x400000, 0x500000
+    assert bytes.fromhex("48897de04c896dd04c899d700100004c") not in dll
+    start, end, bad = 0x1e71f3d, 0x1e72130, 0x1e72722
+    grid, ids, sparse, dense = 0x300000, 0x400000, 0x500000, 0x600000
     mask, u32 = 2**64-1, 2**32-1
     rng = random.Random(1603)
-    # The last offsets are immediates just before the scan.
-    assert image.get_data(0x1c05a62, 14) == bytes.fromhex("0f283557f4d4020f283d60f4d402")
-    assert image.get_data(0x1c05b32, 34) == bytes.fromhex(
-        "0f29b510010000c78520010000000000000f29bdf0000000c7850001000001000000"
+    # Four packed offsets and one immediate per axis.
+    assert image.get_data(0x1e71ddb, 14) == bytes.fromhex("0f28351e1fd1020f283d271fd102")
+    assert image.get_data(0x1e71ecf, 22) == bytes.fromhex(
+        "0f297520c74530000000000f297d00c7451001000000"
     )
-    xs = image.get_data(0x1c05a69+0x2d4f457, 16) + pack("<i", 0)
-    ys = image.get_data(0x1c05a70+0x2d4f460, 16) + pack("<i", 1)
+    xs = image.get_data(0x4b83d00, 16) + pack("<i", 0)
+    ys = image.get_data(0x4b83d10, 16) + pack("<i", 1)
     offsets = list(zip(unpack("<5i", xs), unpack("<5i", ys)))
     assert offsets == [(0, 0), (-1, 0), (0, -1), (1, 0), (0, 1)]
-    host, fast = machines("nearby", start, end-start, 0, end-start)
-    for vm in (host, fast):
-        vm.mem_map(bad & ~4095, 4096, read | UC_PROT_EXEC)
-        vm.mem_map(grid, 0x6000, read)
-        vm.mem_map(ids, 0x1000, read)
-        vm.mem_map(positions, 0x3000, read)
-    preserved = {BP: stack, SP: stack-128, DI: 88, R13: 0x12345, SI: 19,
-                 R12: 0x12345678, R14: positions, R15: 77, X6: 0x1357, CSR: 0x1fa0}
+    vm = Uc(UC_ARCH_X86, UC_MODE_64)
+    vm.mem_map(0x1e71000, 0x2000, read | UC_PROT_EXEC)
+    vm.mem_write(start, image.get_data(start, end-start))
+    vm.mem_map(stack & ~4095, 4096)
+    vm.mem_map(grid, 0x6000, read)
+    vm.mem_map(ids, 0x1000, read)
+    vm.mem_map(sparse, 0x1000, read)
+    vm.mem_map(dense, 0x28000, read)
+    frame = stack - 8
+    vm.mem_write(frame, ys)
+    vm.mem_write(frame + 0x20, xs)
+    vm.mem_write(frame + 0x150, pack("<Q", grid))
+    vm.mem_write(frame + 0x198, pack("<Q", sparse))
+    n = 0
 
     def check(x, y, ux, uy, limit, units, cells):
-        table = bytearray()
-        for item in units:
-            table.extend(pack("<3Q", *item))
-        frame = bytearray(0x240)
-        def field(disp, num):
-            frame[64+disp:72+disp] = pack("<Q", num)
-        field(-40, grid)
-        field(0x1b0, y)
-        field(0x1a8, ux)
-        field(0x198, uy)
-        field(0x20, 123)
-        field(0x28, 456)
-        frame[64+0x110:64+0x124] = xs
-        frame[64+0xf0:64+0x104] = ys
-        best, flag, px, py, invalid = limit, 0, 123, 456, None
+        nonlocal n
+        # Deliberately reverse storage order. Two extra sparse keys model an
+        # empty slot and a slot pointing exactly past the dense array.
+        count = len(units)
+        slots = list(reversed(range(count))) + [u32, count]
+        vm.mem_write(sparse, pack(f"<{len(slots)}I", *slots))
+        for uid, (tx, ty, state) in enumerate(units):
+            address = dense + slots[uid] * 0x7c0
+            vm.mem_write(address, pack("<QQ", tx, ty))
+            vm.mem_write(address + 0x378, pack("<I", state))
+        vm.mem_write(frame + 0xf8, pack("<3Q", uy, ux, mask))
+        vm.mem_write(frame + 0x148, pack("<Q", 0))
+        best, chosen, stop = limit, mask, end
         for i, (dx, dy) in enumerate(offsets):
             a, b = (x+dx) & u32, (y+dy) & u32
             if a >= 30 or b >= 30:
                 continue
             row = cells[i]
-            ptr = ids+0x1000-256*i-4*len(row) if row else 0
-            for vm in (host, fast):
-                vm.mem_write(grid+24*(a+30*b)+8, pack("<QQ", ptr, len(row)))
-                if row:
-                    vm.mem_write(ptr, pack(f"<{len(row)}I", *row))
-            host_di = preserved[DI]
-            for idx in row:
-                if idx >= len(units):
-                    invalid = idx
+            ptr = ids + 0x1000 - 0x280*i - 8*len(row) if row else 0
+            vm.mem_write(grid + 24*(a+30*b) + 8, pack("<QQ", ptr, len(row)))
+            if row:
+                vm.mem_write(ptr, pack(f"<{len(row)}Q", *row))
+            for uid in row:
+                if uid == 77:
+                    continue
+                if uid >= count:
+                    stop = bad
                     break
-                uid, tx, ty = units[idx]
+                tx, ty, state = units[uid]
                 d2 = ((tx-ux)**2 + (ty-uy)**2) & mask
-                if uid != 77:
-                    host_di = uy
-                if uid != 77 and d2 < best:
-                    best, px, py = d2, tx, ty
-                    flag = (((tx-ux)**2 & mask) & ~255) | 1
-            if invalid is not None:
+                if state == 3 and d2 < best:
+                    best, chosen = d2, uid
+            if stop == bad:
                 break
-        stop = bad if invalid is not None else end
-        results = []
-        for vm in (host, fast):
-            for reg, val in preserved.items():
-                vm.reg_write(reg, val)
-            vm.reg_write(BX, len(units))
-            vm.reg_write(R11, x)
-            vm.reg_write(DX, limit)
-            vm.mem_write(stack-64, bytes(frame))
-            if table:
-                vm.mem_write(positions, bytes(table))
-            vm.emu_start(start, stop, count=60000)
-            assert vm.reg_read(IP) == stop and vm.reg_read(BX) == len(units)
-            # The non-returning bounds handler uses RCX and RBX. At that
-            # branch only, the host still has its Y scratch value in RDI
-            # after a non-self candidate. The mod already restored RDI.
-            expected = preserved.copy()
-            if invalid is not None and vm is host:
-                expected[DI] = host_di
-            assert all(vm.reg_read(k) == v for k, v in expected.items())
-            assert vm.reg_read(DX) == best
-            if invalid is not None:
-                assert vm.reg_read(CX) == invalid
-            assert unpack("<Q", vm.mem_read(stack+0x158, 8))[0] == flag
-            assert unpack("<2Q", vm.mem_read(stack+0x20, 16)) == (px, py)
-            results.append(vm.mem_read(stack-64, len(frame)))
-        assert results[0] == results[1]
+        for reg, val in [(BP, frame), (SP, frame-128), (AX, grid), (CX, x), (R8, y),
+                         (DX, limit), (BX, 77), (R9, len(slots)), (R10, count), (R11, dense)]:
+            vm.reg_write(reg, val)
+        vm.emu_start(start, stop, count=60000)
+        assert vm.reg_read(IP) == stop and vm.reg_read(DX) == best
+        assert vm.mem_read(frame + 0x108, 8) == pack("<Q", chosen)
+        assert vm.mem_read(frame + 0x148, 8) == pack("<Q", int(chosen != mask))
+        n += 1
 
-    # Each valid origin, wrapped edges and just-outside coordinates. First
-    # strictly closer entry wins, with a self entry preceding the tie.
+    # The self ID is absent from the table. Ineligible unit 0 is closest.
+    # Tied eligible candidates must be visited in their original order.
     coords = list(range(31)) + [31, u32, u32-1, 1 << 32, mask]
-    units = [(77,4,4),(1,3,4),(2,5,4),(3,4,5),(4,4,3)]
-    cells = [[0,1,2],[3],[4],[2],[1]]
+    units = [(4,4,2), (3,4,3), (5,4,3), (4,5,3), (4,3,3)]
+    cells = [[77,0,1,2], [3], [4], [2], [1]]
     for x in coords:
         for y in coords:
             check(x,y,4,4,2,units,cells)
     check(1,1,4,4,1,units,cells)
     check(0,0,0,0,mask,[],[[]]*5)
-    check(15,15,0,0,0,units,[[0]*64]*5)
+    check(15,15,0,0,0,units,[[77]*64]*5)
     for j in range(5):
-        for index in (len(units), u32):
+        for key in (len(units), len(units)+1, len(units)+2, u32, mask):
             trial = [list(row) for row in cells]
-            trial[j].append(index)
+            trial[j].append(key)
             check(15,15,4,4,2,units,trial)
     for _ in range(1500):
         x, y = rng.randrange(30), rng.randrange(30)
         m = rng.choice((16, 32, 64))
-        units = [(rng.randrange(80),rng.getrandbits(m),rng.getrandbits(m))
+        units = [(rng.getrandbits(m), rng.getrandbits(m), rng.choice((0,1,2,3,3,4)))
                  for _ in range(rng.randint(1, 80))]
         cells = [rng.choices(range(len(units)), k=rng.randrange(20)) for _ in range(5)]
         check(x,y,rng.getrandbits(m),rng.getrandbits(m),rng.getrandbits(64),units,cells)
-    print(f"PASS {len(coords)**2+1513} nearby scans including ties, edges and invalid IDs")
+    print(f"PASS {n} native nearby scans including ties, edges, state filters and invalid IDs")
 
 
 if __name__ == "__main__":

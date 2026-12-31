@@ -15,9 +15,9 @@ if ($game -isnot [IO.DirectoryInfo]) {
 }
 
 $exe = Join-Path $game.FullName 'TeamfightManager2.exe'
-$expected = '7aa5b1308f7527b7de09196ef351a5552546084d93130f5af46eb0f6f779c794'
+$expected = 'a4e81ecf46ce8ef3e4537574e97e6ee02a4d2f9fd612da9cc826d529a9259435'
 if ((Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash -ine $expected) {
-    throw 'This source targets the Windows 0.8.0 executable used to build Turbo Sim.'
+    throw 'This source targets the Windows 0.8.1 executable used to build Turbo Sim.'
 }
 
 $cargo = Get-Command cargo -CommandType Application -ErrorAction Stop | Select-Object -First 1
@@ -44,8 +44,8 @@ if (!(Test-Path -LiteralPath $localSdk)) {
 }
 $localSdkLibrary = Join-Path $localSdk 'src/lib.rs'
 $sdkSource = Get-Content -LiteralPath $localSdkLibrary -Raw
-if (($sdkSource -notmatch 'pub const ABI_LEVEL: u32\s*=\s*(\d+);') -or ([int]$Matches[1] -lt 10)) {
-    throw 'The local mod-api-stable folder must contain Stable Mod SDK ABI 10 or later.'
+if (($sdkSource -notmatch 'pub const ABI_LEVEL: u32\s*=\s*(\d+);') -or ([int]$Matches[1] -ne 14)) {
+    throw 'The local mod-api-stable folder must contain Stable Mod SDK ABI 14.'
 }
 
 $manifest = Join-Path $PSScriptRoot 'source/Cargo.toml'

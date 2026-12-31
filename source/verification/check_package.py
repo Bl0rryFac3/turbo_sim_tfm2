@@ -5,6 +5,7 @@ Run on Linux with pefile, Unicorn and GNU binutils. No game is launched.
 import argparse
 import hashlib
 import json
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -26,6 +27,19 @@ manifest = json.loads((folder / "mod.mod_info").read_text(encoding="utf-8"))
 version = tomllib.loads((source / "Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
 assert manifest["id"] == manifest["mod_id"] == "Turbo_Sim"
 assert manifest["version"] == version
+assert manifest["dependencies"] == [{"mod_id": "base", "version": ">=0.8.1"}]
+# The version and file digest have to agree in every installation path.
+expected = "a4e81ecf46ce8ef3e4537574e97e6ee02a4d2f9fd612da9cc826d529a9259435"
+assert args.game.stat().st_size == 106_362_880, "wrong executable size"
+with args.game.open("rb") as game:
+    assert hashlib.file_digest(game, "sha256").hexdigest() == expected, "wrong executable hash"
+library = (source / "src/lib.rs").read_text(encoding="utf-8")
+build = (source.parent / "Build-TurboSim.ps1").read_text(encoding="utf-8")
+guard = library.split("const EXECUTABLE_SHA256: [u8; 32] = [", 1)[1].split("];", 1)[0]
+assert bytes(int(n, 16) for n in re.findall(r"0x[0-9a-fA-F]{2}", guard)).hex() == expected
+assert "const EXECUTABLE_LENGTH: usize = 106_362_880;" in library
+assert f"$expected = '{expected}'" in build and "$Matches[1] -ne 14" in build
+print("PASS 0.8.1 executable, manifest, build script and DLL source agree")
 names = (
     "mod.mod_info", "Set Turbo.cmd", "target.txt", "enabled.txt", "turbo.txt",
     "replays.txt", "stats.txt", "stats_b.txt", "profile.txt", "wait_fps_b.txt", "wait_fps.txt", "INSTALL.txt", "INSTALL-KO.txt", "Turbo_Sim.dll",
@@ -52,6 +66,7 @@ with TemporaryDirectory() as tmp:
         content = archive.read("Turbo_Sim/Turbo_Sim.dll")
         dll.write_bytes(content)
     assert ("Turbo Sim " + version + " server started").encode() in content
+    assert b"Turbo Sim requires Teamfight Manager 2 version 0.8.1." in content
     import pefile
     image = pefile.PE(data=content, fast_load=True)
     assert image.FILE_HEADER.Machine == pefile.MACHINE_TYPE["IMAGE_FILE_MACHINE_AMD64"]

@@ -8,6 +8,12 @@ mod settings;
 #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
 mod theme;
 #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+mod motion;
+#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+mod dials;
+#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+mod hare;
+#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
 mod menu;
 
 #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
@@ -33,14 +39,14 @@ const MOD_ID: &str = "Turbo_Sim";
 const SUPPORTED_VERSION: GameVersionV1 = GameVersionV1 {
     major: 0,
     minor: 8,
-    patch: 0,
+    patch: 1,
 };
 
 fn init(host: &StableHost) -> StableMod {
     #[allow(unused_mut)]
     let mut module = StableMod::new(MOD_ID);
     if host.game_version() != SUPPORTED_VERSION {
-        host.log(LogLevel::Warn, "Turbo Sim requires Teamfight Manager 2 version 0.8.0.");
+        host.log(LogLevel::Warn, "Turbo Sim requires Teamfight Manager 2 version 0.8.1.");
         return module;
     }
     match platform::apply(host) {
@@ -69,7 +75,7 @@ fn init(host: &StableHost) -> StableMod {
     module
 }
 
-// Match the ABI level in the SDK's export structure. The mod uses the ABI 10 interface.
+// Match the ABI level in the SDK's export structure. This build is paired with 0.8.1 and SDK level 14.
 declare_stable_mod!(init, requires = mod_api_stable::ABI_LEVEL);
 
 #[cfg(not(all(target_os = "windows", target_arch = "x86_64")))]
@@ -89,14 +95,14 @@ mod platform {
     use std::slice;
     use std::sync::atomic::{AtomicU8, Ordering};
 
-    const EXECUTABLE_LENGTH: usize = 103_913_984;
+    const EXECUTABLE_LENGTH: usize = 106_362_880;
     const EXECUTABLE_SHA256: [u8; 32] = [
-        0x7a, 0xa5, 0xb1, 0x30, 0x8f, 0x75, 0x27, 0xb7,
-        0xde, 0x09, 0x19, 0x6e, 0xf3, 0x51, 0xa5, 0x55,
-        0x25, 0x46, 0x08, 0x4d, 0x93, 0x13, 0x0f, 0x5a,
-        0xf4, 0x6e, 0xb0, 0xf6, 0xf7, 0x79, 0xc7, 0x94,
+        0xa4, 0xe8, 0x1e, 0xcf, 0x46, 0xce, 0x8e, 0xf3,
+        0xe4, 0x53, 0x75, 0x74, 0xe9, 0x7e, 0x6e, 0xe0,
+        0x2a, 0x4d, 0x2f, 0x9f, 0xd6, 0x12, 0xda, 0x9c,
+        0xc8, 0x26, 0xd5, 0x29, 0xa9, 0x25, 0x94, 0x35,
     ];
-    const REGION_BRANCH_RVA: usize = 0x035b_7085;
+    const REGION_BRANCH_RVA: usize = 0x0360_82e5;
     const ORIGINAL_BRANCH: [u8; 2] = [0x74, 0x19];
     const BRANCH_ORIGINAL_OPCODE: u8 = ORIGINAL_BRANCH[0];
     const BRANCH_PATCHED_OPCODE: u8 = 0xeb;
@@ -149,7 +155,7 @@ mod platform {
         let file = fs::File::open(path).map_err(|_| "Could not read the game executable.")?;
         let metadata = file.metadata().map_err(|_| "Could not inspect the game executable.")?;
         if metadata.len() != EXECUTABLE_LENGTH as u64 {
-            return Err("The executable size differs from the supported 0.8.0 build.");
+            return Err("The executable size differs from the supported 0.8.1 build.");
         }
         struct Provider(*mut c_void);
         impl Drop for Provider {
@@ -184,7 +190,7 @@ mod platform {
             }
         }
         if hash != EXECUTABLE_SHA256 {
-            return Err("The executable SHA-256 differs from the supported 0.8.0 build.");
+            return Err("The executable SHA-256 differs from the supported 0.8.1 build.");
         }
         Ok(())
     }
@@ -259,10 +265,6 @@ mod platform {
             Ok(()) => host.log(super::LogLevel::Info, "Unit ID lookup is active at all simulation intensities."),
             Err(reason) => host.log(super::LogLevel::Warn, reason),
         }
-        match super::simulation::install_sqrt() {
-            Ok(()) => host.log(super::LogLevel::Info, "Exact integer square root optimization is active."),
-            Err(reason) => host.log(super::LogLevel::Warn, reason),
-        }
         super::turbo::configure(&executable);
         match super::simulation::install_coverage() {
             Ok(()) => host.log(super::LogLevel::Info, "Five-slot draft coverage optimization active."),
@@ -271,14 +273,6 @@ mod platform {
         match super::simulation::install_score_sum() {
             Ok(()) => host.log(super::LogLevel::Info, "Interleaved draft score sums optimization active."),
             Err(reason) => host.log(super::LogLevel::Warn, &format!("Interleaved draft score sums unchanged. {reason}")),
-        }
-        match super::simulation::install_unit_state() {
-            Ok(()) => host.log(super::LogLevel::Info, "Unit state lookup optimization active."),
-            Err(reason) => host.log(super::LogLevel::Warn, &format!("Unit state lookup unchanged. {reason}")),
-        }
-        match super::simulation::install_nearby() {
-            Ok(()) => host.log(super::LogLevel::Info, "Nearby unit search optimization active."),
-            Err(reason) => host.log(super::LogLevel::Warn, &format!("Nearby unit search unchanged. {reason}")),
         }
         Ok(if keep { "Turbo Sim keeps the game's replay coverage and ordinary AI drafts." } else { "Turbo Sim is active for eligible AI-only matches in Simple mode." })
     }

@@ -1,6 +1,7 @@
 // rustc --edition=2021 --test verification/client_tests.rs -o client-tests
 // Standalone logic tests on the host, without the game SDK.
 #![allow(dead_code)]
+#[path = "../src/motion.rs"] mod motion;
 #[path = "../src/theme.rs"] mod theme;
 #[path = "../src/menu.rs"] mod menu;
 #[path = "../src/adaptive.rs"]

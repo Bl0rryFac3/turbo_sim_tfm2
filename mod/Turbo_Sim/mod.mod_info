@@ -3,15 +3,15 @@
   "author": "Bl0rryFac3",
   "id": "Turbo_Sim",
   "mod_id": "Turbo_Sim",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "contains_code": true,
   "mod_type": "native",
-  "last_updated": "2026-12-29",
-  "description": "Speeds up calendar advances in Simple and reduces repeated calculations in matches. Open Turbo Sim on the title screen to choose a theme, change replay and draft settings or keep the last sim time on screen. For TFM2 0.8.0 on Windows x64.",
+  "last_updated": "2026-12-31",
+  "description": "Advance the calendar faster in Simple and see how much time you spend waiting for matches. Open Settings on the title screen to choose a theme, adjust motion or change replays and AI drafts. For TFM2 0.8.1 on Windows x64.",
   "dependencies": [
     {
       "mod_id": "base",
-      "version": ">=0.8.0"
+      "version": ">=0.8.1"
     }
   ]
 }

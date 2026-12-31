@@ -1,4 +1,4 @@
-"""Compare the Windows 0.8.0 ID lookup, the packaged DLL, and a Python model."""
+"""Compare the Windows 0.8.1 ID lookup, the packaged DLL, and a Python model."""
 from hashlib import sha256
 from pathlib import Path
 import random
@@ -14,14 +14,16 @@ from unicorn.x86_const import (
     UC_X86_REG_RIP, UC_X86_REG_RSP, UC_X86_REG_EFLAGS,
 )
 
+if not __debug__:
+    raise SystemExit("Run with Python assertions enabled.")
 if len(sys.argv) != 3:
     raise SystemExit("Usage: python check_unit_id.py <TeamfightManager2.exe> <Turbo_Sim.dll>")
 game = Path(sys.argv[1]).read_bytes()
-assert sha256(game).hexdigest() == "7aa5b1308f7527b7de09196ef351a5552546084d93130f5af46eb0f6f779c794"
+assert sha256(game).hexdigest() == "a4e81ecf46ce8ef3e4537574e97e6ee02a4d2f9fd612da9cc826d529a9259435"
 pe = pefile.PE(data=game, fast_load=True)
 dll = Path(sys.argv[2]).read_bytes()
-site, size, length = 0x1c06760, 72, 99
-stock = pe.get_data(site, length)
+size, length = 72, 105
+layouts = [(0x1e72b50, 0xede8, 0x140), (0x1e50b50, 0xf0a8, 0x400)]
 source = Path(__file__).resolve().parents[1] / "src/unit_id.s"
 with TemporaryDirectory() as temp:
     obj, binary = Path(temp) / "unit.o", Path(temp) / "unit.bin"
@@ -30,16 +32,14 @@ with TemporaryDirectory() as temp:
                    text=True, check=True)
     subprocess.run(["objcopy", "-O", "binary", "-j", ".text", obj, binary], check=True)
     code = binary.read_bytes()
-assert len(code) == size and dll.count(code) == 1
-assert dll.count(stock[:size]) >= 1
+assert len(code) == len(layouts) * size
 
 context, table, units = 0x100000, 0x200000, 0x300000
 stack, done = 0x410008, 0x420000
 empty = 0xffffffff
 mask = (1 << 64) - 1
 vm = Uc(UC_ARCH_X86, UC_MODE_64)
-vm.mem_map(site & ~4095, 4096, UC_PROT_READ | UC_PROT_EXEC)
-vm.mem_map(context, 4096, UC_PROT_READ)
+vm.mem_map(context, 0x10000, UC_PROT_READ)
 vm.mem_map(table, 4096, UC_PROT_READ)
 vm.mem_map(stack & ~4095, 4096, UC_PROT_READ)
 vm.mem_write(stack, struct.pack("<Q", done))
@@ -62,10 +62,10 @@ def run(routine):
     vm.ctl_flush_tb()
     for capacity, key, count, index, special, present in cases:
         # An out-of-range key must not cause a read through the sparse pointer.
-        vm.mem_write(context + 0x800, struct.pack("<QQQQQ", units, count, 0,
+        vm.mem_write(context + offset, struct.pack("<QQQQQ", units, count, 0,
                      table if key < capacity else 0, capacity))
-        vm.mem_write(context + 0x70, struct.pack("<I", 0 if present else empty))
-        vm.mem_write(context + 0x6b0, struct.pack("<Q", special))
+        vm.mem_write(context + fallback + 0x18, struct.pack("<I", 0 if present else empty))
+        vm.mem_write(context + fallback + 0x30, struct.pack("<Q", special))
         if key < capacity:
             vm.mem_write(table + key * 4, struct.pack("<I", index))
         for reg, val in ((UC_X86_REG_RCX, context), (UC_X86_REG_RDX, key),
@@ -76,13 +76,17 @@ def run(routine):
         assert vm.reg_read(UC_X86_REG_RSP) == stack + 8
         assert vm.reg_read(UC_X86_REG_RCX) == context and vm.reg_read(UC_X86_REG_RDX) == key
         value = vm.reg_read(UC_X86_REG_RAX)
-        expected = context + 0x70 if present and special == key else 0
+        expected = context + fallback if present and special == key else 0
         if key < capacity and index != empty and index < count:
-            expected = units + index * 0x788
+            expected = units + index * 0x7c0
         assert value == expected, (key, index, count, expected, value)
         yield value, vm.reg_read(UC_X86_REG_R8), vm.reg_read(UC_X86_REG_EFLAGS)
 
 
-original = list(run(stock))
-assert original == list(run(code + stock[size:]))
-print(f"PASS {len(cases)} unit ID lookups, missing IDs and special-unit fallbacks")
+for i, (site, offset, fallback) in enumerate(layouts):
+    stock = pe.get_data(site, length)
+    replacement = code[i*size:(i+1)*size]
+    assert dll.count(replacement) == 1 and stock[:size] in dll
+    vm.mem_map(site & ~4095, 4096, UC_PROT_READ | UC_PROT_EXEC)
+    assert list(run(stock)) == list(run(replacement + stock[size:]))
+print(f"PASS {len(layouts)} layouts x {len(cases)} ID lookups, missing IDs and special units")

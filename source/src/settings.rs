@@ -1,3 +1,4 @@
+use crate::motion;
 use crate::{
     adaptive::{self, Policy},
     calendar::{self, ReplayMode},
@@ -161,6 +162,7 @@ pub(crate) fn load(path: PathBuf) -> Result<(), &'static str> {
     let profile = fs::read_to_string(path.with_file_name("profile.txt")).unwrap_or_default();
     let read = |name: &str| fs::read_to_string(path.with_file_name(name)).unwrap_or_default();
     THEME.store(Theme::parse(&read("theme.txt")) as u8, Ordering::Relaxed);
+    motion::set(motion::Mode::parse(&read("motion.txt")));
     PIN.store(
         read("last_advance.txt")
             .trim_start_matches('\u{feff}')
@@ -233,6 +235,11 @@ impl Controls {
     fn refresh(&mut self) {
         let b = B.load(Ordering::Relaxed);
         self.state.theme = theme();
+        // Staged selections belong only to the chooser. Any other exit,
+        // including a shortcut into a detail page, discards the preview.
+        if !matches!(self.state.page, Page::Appearance(_)) {
+            self.state.motion = motion::mode();
+        }
         self.state.active_keep = keep_replays();
         self.state.invalid_draft = invalid_file();
         self.state.saved = [
@@ -306,6 +313,7 @@ impl Controls {
         Ok(())
     }
     fn act(&mut self, a: Action) -> io::Result<()> {
+        self.state.stage(a, motion::mode());
         self.state.page = match a {
             Action::Open | Action::Cancel => Page::Main,
             Action::Close => Page::Closed,
@@ -320,10 +328,16 @@ impl Controls {
             }
             Action::Appearance => Page::Appearance(theme()),
             Action::Preview(t) => Page::Appearance(t),
+            Action::Motion(_) => self.state.page,
             Action::Apply => {
                 if let Page::Appearance(t) = self.state.page {
-                    persist("theme.txt", t.setting())?;
-                    THEME.store(t as u8, Ordering::Relaxed);
+                    let mut active = (theme(), motion::mode());
+                    let saved = menu::save_appearance(&mut active, (t, self.state.motion), persist);
+                    // Even if both a write and its rollback are rejected,
+                    // active values follow only successful replacements.
+                    THEME.store(active.0 as u8, Ordering::Relaxed);
+                    motion::set(active.1);
+                    saved?;
                 }
                 Page::Main
             }
@@ -655,6 +669,11 @@ impl StableExtension for Menu {
             let failed = ui.act(a).is_err();
             ui.state.record_save(a, failed);
             ui.refresh();
+            ui.state.transition = if !failed && ui.state.motion != motion::Mode::Off {
+                Some((a, motion::ms()))
+            } else {
+                None
+            };
             ui.layout(ctx, true);
         }
     }

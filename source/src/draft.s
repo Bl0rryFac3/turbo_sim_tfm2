@@ -1,4 +1,4 @@
-// Entered by a CALL in the 0.8.0 server result handler. Keep the frame and
+// Entered by a CALL in the 0.8.1 server result handler. Keep the frame and
 // incoming Win64 arguments intact. The original callee receives the return.
 .text
 .p2align 4
@@ -9,14 +9,14 @@ tfm2_faster_days_draft:
     je .Loriginal
     cmp qword ptr [rdx], 3
     jne .Loriginal
-    cmp byte ptr [rdx + 0x26b], 0
+    cmp byte ptr [rdx + 0x29b], 0
     jne .Loriginal
     cmp al, 1
     je .Lcheck_match
     cmp al, 2
     jne .Loriginal
     // Smart Turbo keeps the opening and closing decisions with the AI.
-    // These two per-set pick lengths come from the 0.8.0 draft job.
+    // These two per-set pick lengths come from the 0.8.1 draft job.
     // Only use the shortcut when both teams have one to three picks.
     mov rax, [rdx + 0x88]
     dec rax
@@ -29,27 +29,27 @@ tfm2_faster_days_draft:
 
 .Lcheck_match:
     // Game database and server state remain on the handler's stack.
-    mov r10, [rbp + 0x23e18]
+    mov r10, [rbp + 0x2e358]
     test r10, r10
     je .Loriginal
     cmp byte ptr [r10 + 0x737], 0
     jne .Loriginal
-    mov r10, [rbp + 0x23e00]
+    mov r10, [rbp + 0x2e348]
     test r10, r10
     je .Loriginal
-    cmp qword ptr [r10 + 0xd68], 1
+    cmp qword ptr [r10 + 0xd58], 1
     jne .Loriginal
-    cmp byte ptr [r10 + 0x1528], 0
+    cmp byte ptr [r10 + 0x15f8], 0
     jne .Loriginal
-    cmp byte ptr [r10 + 0x152c], 0
+    cmp byte ptr [r10 + 0x15fc], 0
     jne .Loriginal
 
     // Empty, deleted and padding control bytes all have the top bit set.
     // The map stores 16-byte (player, team) entries before its control bytes.
-    mov r11, [r10 + 0xd58]
+    mov r11, [r10 + 0xd48]
     cmp r11, 4095
     ja .Loriginal
-    mov r10, [r10 + 0xd50]
+    mov r10, [r10 + 0xd40]
     test r10, r10
     je .Loriginal
     xor eax, eax
@@ -69,12 +69,12 @@ tfm2_faster_days_draft:
     cmp r11, -1
     je .Loriginal
 
-    mov rax, [rdx + 0x258]
+    mov rax, [rdx + 0x288]
     cmp rax, -1
     je .Loriginal
     cmp rax, r11
     je .Loriginal
-    mov r10, [rdx + 0x260]
+    mov r10, [rdx + 0x290]
     cmp r10, -1
     je .Loriginal
     cmp r10, r11
@@ -84,21 +84,21 @@ tfm2_faster_days_draft:
 
     // A Reporter can cover several teams. The server's team assignment
     // can only protect one, so consult the calendar route for these drafts.
-    mov r11, [rbp + 0x23e18]
+    mov r11, [rbp + 0x2e358]
     cmp byte ptr [r11 + 0x740], 3
     jne .Lmark
-    cmp qword ptr [rdx + 0x1b8], 3
+    cmp qword ptr [rdx + 0x1e0], 3
     ja .Loriginal
     jmp tfm2_reporter_draft
 
 .Lmark:
-    mov byte ptr [rdx + 0x26b], 1
+    mov byte ptr [rdx + 0x29b], 1
     lock inc qword ptr [rip + TFM2_TURBO_DRAFT_JOBS]
 
 .Loriginal:
     // One call site copies into its preallocated job. The other two call
     // the native helper that allocates and copies a job.
-    cmp r8d, 0xa730
+    cmp r8d, 0x7340
     je .Lcopy
     jmp qword ptr [rip + TFM2_TURBO_ORIGINAL_DISPATCH]
 .Lcopy:
@@ -129,10 +129,10 @@ tfm2_reporter_draft:
     movaps [rsp + 0x80], xmm3
     movaps [rsp + 0x90], xmm4
     movaps [rsp + 0xa0], xmm5
-    mov r8, [rdx + 0x1b8]
-    mov r9, [rdx + 0x1c0]
+    mov r8, [rdx + 0x1e0]
+    mov r9, [rdx + 0x1e8]
     mov rcx, r11
-    mov rdx, [rbp + 0x23e00]
+    mov rdx, [rbp + 0x2e348]
     call qword ptr [rip + TFM2_TURBO_CALENDAR_ROUTE]
 
     // The original callee still receives the arguments from its call site.

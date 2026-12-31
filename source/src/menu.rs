@@ -150,11 +150,54 @@ const HELP: [&[Pair]; 6] = [
 ];
 
 use crate::theme::Theme::{self, Match, Night, Wing};
+use crate::motion::Mode as Motion;
+
+// Each file is replaced atomically. If the second change fails, roll
+// back the first preference. Keep the chooser open for a retry on error.
+pub(crate) fn save_appearance(
+    active: &mut (Theme, Motion),
+    next: (Theme, Motion),
+    mut write: impl FnMut(&str, &str) -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    let old_motion = active.1;
+    if old_motion != next.1 {
+        write("motion.txt", next.1.setting())?;
+        active.1 = next.1;
+    }
+    if active.0 != next.0 {
+        if let Err(error) = write("theme.txt", next.0.setting()) {
+            if active.1 != old_motion && write("motion.txt", old_motion.setting()).is_ok() {
+                active.1 = old_motion;
+            }
+            return Err(error);
+        }
+        active.0 = next.0;
+    }
+    Ok(())
+}
+
+const MOTION: [(Motion, Pair, Pair); 3] = [
+    (Motion::Full, ("Full", "전체"), (
+        "Animate theme art and transitions while Turbo Sim is visible.",
+        "터보 심이 표시되는 동안 테마와 화면 전환에 애니메이션을 사용합니다.",
+    )),
+    (Motion::Reduced, ("Reduced", "최소화"), (
+        "Keep theme art still and use short fades between panels.",
+        "테마 그림을 멈추고 화면 전환 시 짧은 페이드 효과만 사용합니다.",
+    )),
+    (Motion::Off, ("Off", "끄기"), (
+        "No animation. Timers, reminders and results stay visible.",
+        "애니메이션 없이 타이머와 알림, 결과를 그대로 표시합니다.",
+    )),
+];
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct State {
     pub page: Page,
     pub theme: Theme,
+    // This is a local preview on the Appearance page. Only Apply commits it.
+    pub motion: Motion,
+    pub transition: Option<(Action, u64)>,
     pub ko: bool,
     pub active_keep: bool,
     /// Selection indices in UI order for F6 .. F10 and Show last advance.
@@ -183,6 +226,7 @@ pub enum Action {
     TogglePin,
     Appearance,
     Preview(Theme),
+    Motion(Motion),
     Cancel,
     Apply,
 }
@@ -216,13 +260,54 @@ impl Rect {
         Self(self.0 + left, self.1, width, self.3)
     }
 }
+// No per-frame heap allocation for animated layouts. The longest sidebar
+// holds two top controls, six tabs and up to four choices.
+#[derive(Default)]
+struct Hits {
+    slots: [Option<(Action, Rect)>; 13],
+    len: usize,
+}
+impl Hits {
+    fn push(&mut self, item: (Action, Rect)) {
+        self.slots[self.len] = Some(item);
+        self.len += 1;
+    }
+}
+impl IntoIterator for Hits {
+    type Item = (Action, Rect);
+    type IntoIter = std::iter::Flatten<std::array::IntoIter<Option<Self::Item>, 13>>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.slots.into_iter().flatten()
+    }
+}
 struct Layout {
     body: Rect,
     header: Rect,
-    hits: Vec<(Action, Rect)>,
+    hits: Hits,
 }
 
 impl State {
+    pub fn stage(&mut self, action: Action, current: Motion) {
+        match action {
+            Action::Appearance | Action::Cancel => self.motion = current,
+            Action::Motion(next) if matches!(self.page, Page::Appearance(_)) => {
+                self.motion = next;
+            }
+            _ => {}
+        }
+    }
+
+    // A single timestamp drives feedback. Late frames skip intermediate
+    // steps. No animation queues, extra UI nodes or delays to control input.
+    fn remaining(self, action: Action, now: u64) -> f32 {
+        let Some((last, at)) = self.transition else { return 0. };
+        if action != last || self.failed || self.motion == Motion::Off {
+            return 0.;
+        }
+        let duration = if self.motion == Motion::Reduced { 120. } else { 180. };
+        let left = 1. - (now.saturating_sub(at) as f32 / duration).min(1.);
+        left * left
+    }
     fn section(self) -> Option<u8> {
         match self.page {
             Page::Detail(i @ 6..=11) => Some(i),
@@ -232,10 +317,13 @@ impl State {
     }
     fn layout(self) -> Layout {
         use Action::*;
-        let mut hits = Vec::with_capacity(13);
+        let mut hits = Hits::default();
         if let Page::Appearance(_) = self.page {
-            let body = Rect(77., 296., 506., 446.);
-            hits.push((Cancel, Rect(538., 307., 31., 31.)));
+            let body = Rect(77., 244., 506., 498.);
+            hits.push((Cancel, Rect(538., 255., 31., 31.)));
+            for (i, (mode, _, _)) in MOTION.iter().enumerate() {
+                hits.push((Motion(*mode), Rect(214. + 119. * i as f32, 341., 113., 36.)));
+            }
             for (n, t) in THEMES.iter().enumerate() {
                 hits.push((Preview(*t), Rect(94., 394. + 93. * n as f32, 472., 84.)));
             }
@@ -243,7 +331,7 @@ impl State {
             hits.push((Apply, Rect(468., 695., 98., 33.)));
             return Layout {
                 body,
-                header: Rect(77., 296., 506., 52.),
+                header: Rect(77., 244., 506., 52.),
                 hits,
             };
         }
@@ -477,6 +565,7 @@ mod paint {
         ctx: &'c mut StableClient<'a>,
         state: State,
         p: Colors,
+        now: u64,
     }
     impl Painter<'_, '_> {
         fn rect(&mut self, r: Rect, z: i32, round: f32, color: u32) {
@@ -537,13 +626,16 @@ mod paint {
             }
         }
         fn logo(&mut self, t: Theme, x: f32, cy: f32, size: f32) {
-            theme::logo(
+            theme::animated_logo(
                 self.ctx,
                 t,
                 x * SCALE,
                 (cy - size / 2. - 40.) * SCALE,
                 size * SCALE,
                 BASE + 12,
+                self.now,
+                matches!(self.state.page, Page::Appearance(selected) if selected == t),
+                self.state.motion == Motion::Full,
             );
         }
         fn icon(&mut self, k: u8, x: f32, y: f32, color: u32) {
@@ -559,7 +651,10 @@ mod paint {
         }
         fn sky(&mut self, r: Rect) {
             let (x, y, w, h) = r.game();
-            theme::skyline(self.ctx, x, y, w, h, BASE + 4)
+            theme::animated_skyline(
+                self.ctx, x, y, w, h, BASE + 4, self.now,
+                self.state.page == Page::Appearance(Night), self.state.motion == Motion::Full,
+            )
         }
         fn mark(&mut self, t: Theme, r: Rect) {
             let (x, y, w, h) = r.game();
@@ -602,11 +697,15 @@ mod paint {
             let on = self.state.index(11) == 1;
             let col = if on { self.p.accent } else { 0x5d6579ff };
             self.rect(Rect(x, y - 9., 32., 18.), 9, 9., col);
-            if on {
+            let slide = if self.state.motion == Motion::Full {
+                self.state.remaining(Action::TogglePin, self.now)
+            } else { 0. };
+            let position = if on { 1. - slide } else { slide };
+            if on && position > 0.78 {
                 self.check(x + 9., y)
             }
             self.rect(
-                Rect(x + if on { 17. } else { 3. }, y - 6., 12., 12.),
+                Rect(x + 3. + 14. * position, y - 6., 12., 12.),
                 10,
                 6.,
                 WHITE,
@@ -672,8 +771,11 @@ mod paint {
                     let y = mid - if collapsed { 21. } else { 28. };
                     self.mark(Night, Rect(x + 95., y, 176., 42.));
                     if !collapsed {
+                        // Keep the caption clear of lit windows in every skyline frame.
+                        let width = if self.state.ko { 38. } else { 66. };
+                        self.rect(Rect(x + 90., mid + 12., width, 20.), 7, 0., 0x17172fff);
                         self.text(
-                            Rect(x + 96., mid + 12., 166., 20.),
+                            Rect(x + 96., mid + 12., width - 6., 20.),
                             self.state.text("Settings", "설정"),
                             12.,
                             WHITE,
@@ -901,6 +1003,17 @@ mod paint {
             };
             self.help(r.cols(left, r.2 - left - 12.), self.state.notice(), col);
         }
+        fn feedback(&mut self, a: Action, r: Rect) {
+            if self.state.motion != Motion::Full {
+                return;
+            }
+            let amount = self.state.remaining(a, self.now);
+            if amount > 0. {
+                // Brief tint behind text, with the original click geometry.
+                let tint = (self.p.accent & 0xffffff00) | (amount * 70.) as u32;
+                self.rect(r.inset(2.), 17, 2., tint);
+            }
+        }
         fn settings(&mut self, layout: Layout) {
             let s = self.state;
             let t = s.theme;
@@ -964,6 +1077,7 @@ mod paint {
                     Action::TogglePin => self.row(11, r),
                     _ => {}
                 }
+                self.feedback(a, r);
             }
             self.notice(Rect(body.0 + 2., BOTTOM - 53., body.2 - 4., 51.));
         }
@@ -976,7 +1090,7 @@ mod paint {
             };
             let body = layout.body;
             self.panel(body, 0, 8., 0x394052ff, SLATE);
-            self.color_key(98., 322.);
+            self.color_key(98., layout.header.center_y());
             self.text(
                 layout.header.cols(48., 120.),
                 s.text("Appearance", "테마"),
@@ -984,17 +1098,21 @@ mod paint {
                 WHITE,
                 Left,
             );
-            self.rect(Rect(243., 314., 1., 16.), 5, 0., 0x4b5566ff);
+            self.rect(Rect(243., 262., 1., 16.), 5, 0., 0x4b5566ff);
             self.text(layout.header.cols(180., 100.), "Turbo Sim", 12., TINT, Left);
-            self.rect(Rect(77., 348., 506., 1.), 4, 0., 0x303643ff);
+            self.rect(Rect(77., 296., 506., 1.), 4, 0., 0x303643ff);
             self.text(
-                Rect(97., 350., 468., 42.),
-                s.text(
-                    "The theme changes the look of Turbo Sim. Your settings stay the same.",
-                    "테마를 바꿔도 다른 설정은 유지됩니다.",
-                ),
+                Rect(97., 298., 468., 42.),
+                tr(s.ko, MOTION[s.motion as usize].2),
                 11.9,
                 TINT,
+                Left,
+            );
+            self.text(
+                Rect(97., 341., 113., 36.),
+                s.text("Motion", "애니메이션"),
+                13.5,
+                WHITE,
                 Left,
             );
             self.rect(Rect(78., 681., 504., 59.), 2, 4., 0x10141dff);
@@ -1022,6 +1140,14 @@ mod paint {
             }
             for (a, r) in layout.hits {
                 match a {
+                    Action::Motion(m) => {
+                        let on = s.motion == m;
+                        let accent = palette(selection).accent;
+                        let bg = if on { accent } else { 0x242b39ff };
+                        let fg = if on { SLATE } else { WHITE };
+                        self.panel(r, 4, 4., if on { accent } else { 0x455167ff }, bg);
+                        self.text(r, tr(s.ko, MOTION[m as usize].1), 13., fg, Center);
+                    }
                     Action::Preview(t) => {
                         let on = selection == t;
                         let cs = palette(t);
@@ -1093,6 +1219,7 @@ mod paint {
                     }
                     _ => {}
                 }
+                self.feedback(a, r);
             }
         }
     }
@@ -1101,12 +1228,25 @@ mod paint {
             ctx,
             state: *state,
             p: palette(state.theme),
+            now: if state.motion == Motion::Off { 0 } else { crate::motion::ms() },
         };
         let layout = state.layout();
+        let body = layout.body;
         if let Page::Appearance(t) = state.page {
             painter.chooser(layout, t);
         } else {
             painter.settings(layout);
+        }
+        if let Some((action, _)) = state.transition {
+            if matches!(action, Action::Open | Action::Close | Action::Edit(_)
+                    | Action::Appearance | Action::Apply | Action::Cancel) {
+                let left = state.remaining(action, painter.now);
+                if left > 0. {
+                    // Fade in place. The true panel and its hit boxes are usable
+                    // from the first frame, including at low refresh rates.
+                    painter.rect(body.inset(1.), 28, 4., 0x10141d00 | (left * 145.) as u32);
+                }
+            }
         }
     }
 }
@@ -1114,6 +1254,77 @@ mod paint {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn animation_preview_preserves_live_settings_and_cancel_restores_motion() {
+        let mut s = State {
+            theme: Wing,
+            saved: [1, 1, 2, 3, 1, 1],
+            page: Page::Appearance(Night),
+            ..State::default()
+        };
+        let saved = s.saved;
+        for (mode, title, help) in MOTION {
+            assert!(!title.0.is_empty() && !title.1.is_empty());
+            assert!(!help.0.is_empty() && !help.1.is_empty());
+            s.stage(Action::Motion(mode), Motion::Reduced);
+            assert_eq!(s.motion, mode);
+            assert_eq!(s.theme, Wing);
+            assert_eq!(s.saved, saved);
+            assert_eq!(buttons(&s).iter().filter(|(a,_)| *a == Action::Motion(mode)).count(), 1);
+            s.stage(Action::Cancel, Motion::Reduced);
+            assert_eq!(s.motion, Motion::Reduced);
+        }
+    }
+
+    #[test]
+    fn appearance_apply_changes_only_requested_files() {
+        let mut active = (Match, Motion::Full);
+        save_appearance(&mut active, (Match, Motion::Off), |name, value| {
+            assert_eq!((name, value), ("motion.txt", "off\n"));
+            Ok(())
+        }).unwrap();
+        assert_eq!(active, (Match, Motion::Off));
+        save_appearance(&mut active, (Night, Motion::Off), |name, value| {
+            assert_eq!((name, value), ("theme.txt", "night\n"));
+            Ok(())
+        }).unwrap();
+        save_appearance(&mut active, (Night, Motion::Off), |_, _| unreachable!()).unwrap();
+    }
+
+    #[test]
+    fn appearance_failure_and_rollback_preserve_durable_state() {
+        for fail_at in [1, 2, 3] {
+            let mut writes = 0;
+            let mut active = (Wing, Motion::Full);
+            let result = save_appearance(&mut active, (Night, Motion::Reduced), |path, value| {
+                writes += 1;
+                if writes == 3 {
+                    assert_eq!((path, value), ("motion.txt", "full\n"));
+                }
+                if writes == fail_at || (writes == 2 && fail_at == 3) {
+                    return Err(std::io::Error::other("test failure"));
+                }
+                Ok(())
+            });
+            assert!(result.is_err());
+            assert_eq!(active.0, Wing);
+            assert_eq!(active.1, if fail_at == 3 { Motion::Reduced } else { Motion::Full });
+        }
+    }
+
+    #[test]
+    fn animation_feedback_expires_and_does_not_move_controls() {
+        for (mode, duration) in [(Motion::Full, 180), (Motion::Reduced, 120), (Motion::Off, 0)] {
+            let mut s = State { page: Page::Main, motion: mode, ..State::default() };
+            let before = buttons(&s);
+            s.transition = Some((Action::Open, 500));
+            assert_eq!(s.remaining(Action::Open, 500) > 0., mode != Motion::Off);
+            assert_eq!(s.remaining(Action::Open, 500 + duration), 0.);
+            assert_eq!(s.remaining(Action::TogglePin, 500), 0.);
+            assert_eq!(before, buttons(&s));
+        }
+    }
+
     #[test]
     fn all_live_buttons_are_disjoint_and_stay_on_title_map() {
         let mut regions = vec![];

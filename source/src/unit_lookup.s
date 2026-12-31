@@ -1,33 +1,24 @@
-// Copied over the body of the verified game's indexed unit getter, after it
-// constructs its iterator. Its Win64 prologue and epilogue stay in place.
+// 0.8.1 handles index zero and the full overlay iterator separately.
+// Here R8 is the exclusive end of the slice and RSI is a nonzero index.
+// Reject unsigned indices outside the signed range and all overflow before
+// comparing the candidate with the end, even for an empty slice.
 .section .rdata,"dr"
 .globl tfm2_unit_lookup
 tfm2_unit_lookup:
-    lea rbx, [rbp - 0x40]
-    cmp qword ptr [rbx], 0
-    jne .Literate
-
-    // Without an overlay the native iterator just returns successive 0x788
-    // byte records between begin and end. A Rust slice fits in isize::MAX.
-    imul rdx, rsi, 0x788
-    jo .Labsent
-    mov rax, [rbx + 8]
-    add rax, rdx
-    jc .Labsent
-    cmp rax, [rbx + 0x10]
-    jb .Lreturn
-.Labsent:
-    xor eax, eax
-    jmp .Lreturn
-
-    // Overlay iteration can hide or replace entries. Preserve native order.
-.Literate:
-    mov rcx, rbx
-    .byte 0xe8
-    .long 0x1befb10 - (0x3bbee39 + (. - tfm2_unit_lookup) + 4)
-    test rax, rax
-    je .Lreturn
-    sub rsi, 1
-    jae .Literate
-    .org tfm2_unit_lookup + 58, 0x90
-.Lreturn:
+    test rsi, rsi
+    js .Llookup_none
+    imul r15, rsi, 0x7c0
+    jo .Llookup_none
+    add r15, [rbp - 0x50]
+    jc .Llookup_none
+    cmp r15, r8
+    jae .Llookup_none
+    // Match the successful iterator update and use the game's epilogue.
+    lea rax, [r15 + 0x7c0]
+    mov [rbp - 0x50], rax
+    .byte 0xeb
+    .byte 0x3e45780 - (0x3e45703 + (. - tfm2_unit_lookup) + 1)
+.Llookup_none:
+    .byte 0xeb
+    .byte 0x3e4577d - (0x3e45703 + (. - tfm2_unit_lookup) + 1)
+    .org tfm2_unit_lookup + 47, 0x90

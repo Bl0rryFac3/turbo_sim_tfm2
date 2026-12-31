@@ -1,88 +1,113 @@
-# Turbo Sim 1.6.0
+# Turbo Sim
 
-[**Download for Teamfight Manager 2 0.8.0 · Windows x64**](https://github.com/Bl0rryFac3/turbo_sim_tfm2/releases/download/v1.6.0/Turbo_Sim-1.6.0-TFM2-0.8.0-Windows-x64.zip) · [한국어 설치 안내](mod/Turbo_Sim/INSTALL-KO.txt)
+**Teamfight Manager 2 v0.8.1 · Windows x64**
 
-Turbo Sim helps you get through the calendar faster in Simple mode. The live dashboard shows how much of each advance you spend waiting for other matches.
+[Download Turbo Sim 1.7.0](https://github.com/Bl0rryFac3/turbo_sim_tfm2/releases/download/v1.7.0/Turbo_Sim-1.7.0.zip) · [Installation](mod/Turbo_Sim/INSTALL.txt) · [한국어 설치 안내](mod/Turbo_Sim/INSTALL-KO.txt)
 
-Version 1.6.0 adds three themes and an option to keep the timer visible after an advance. It also reduces the work involved in checking draft lineups, scoring picks, looking up unit status and finding nearby units.
+Turbo Sim speeds up calendar advances in Simple mode. You can leave the draft to the AI, speed up background picks and bans, or just use the dashboard to see how much of an advance you spend waiting for matches.
+
+Still playing **v0.8.0**? Use [Turbo Sim 1.6.0](https://github.com/Bl0rryFac3/turbo_sim_tfm2/releases/tag/v1.6.0).
 
 ## Install or update
 
-1. Close the game and back up your saves. Move older Turbo Sim and Faster Days folders out of `mods`.
-2. Extract the ZIP. Copy **Turbo_Sim** into the game's **mods** folder. Check for `mods/Turbo_Sim/Turbo_Sim.dll`.
-3. Updating from 1.5.0? [Copy your settings](mod/Turbo_Sim/INSTALL.txt) before launching, or start fresh with **Fast (fewer replays)** and **Faster Days**.
-4. Enable Turbo Sim in **Mods** and restart the game. Check your replay setting before loading a career. Try a copy of your save first.
+1. Close the game and back up your saves. Move any previous Turbo Sim or Faster Days folder out of `mods`.
+2. Extract **Turbo_Sim-1.7.0.zip**. Copy the **Turbo_Sim** folder into the game's **mods** folder. Check that you have `mods/Turbo_Sim/Turbo_Sim.dll`.
+3. To keep your 1.6.0 preferences, copy the [settings files listed in the guide](mod/Turbo_Sim/INSTALL.txt) from your old folder. Keep the new DLL and manifest.
+4. Enable **Turbo Sim** in **Mods** and restart the game. Try a copy of your save first.
 
-## Title screen settings
+**Use Watch or Highlights?** Choose **Keep replays** with **F6** and restart before advancing. A fresh install uses **Fast**, which can leave some AI matches without a replay.
 
-Click **Settings** in the bottom left, then **Appearance**. Choose **Match Clock**, **Wingbeat** (default) or **Night Relay** and click **Apply**. Switching themes keeps your other settings.
+## Choose a theme
 
-![Match Clock with Turbo Sim settings open on the title screen](docs/screenshots/v1.6.0/match-clock.png)
+Open **Settings → Appearance** at the bottom left of the title screen. Select a theme and a motion level, then choose **Apply**. **Cancel** brings back your previous settings.
 
-*Match Clock on the title screen.*
+On a fresh install, **press F7 once** on the title screen to see the live dashboard during an advance.
 
-Click a setting or use its shortcut. These keys control Turbo Sim only on the title screen.
+### Match Clock
+
+The calendar turns into a small clock while the day advances.
+
+![Match Clock dial and elapsed time during a weekly advance](docs/screenshots/v1.7.0/match.gif)
+
+### Wingbeat
+
+The stopwatch opens its wings and the hand starts moving. This is the default theme.
+
+![Wingbeat stopwatch on the live dashboard](docs/screenshots/v1.7.0/wing.gif)
+
+### Night Relay
+
+The rabbit blinks and flicks its ears on the title screen. When you advance, it runs past the city lights.
+
+![Night Relay rabbit running through the skyline](docs/screenshots/v1.7.0/night.gif)
+
+**Full** animates the artwork and transitions. **Reduced** keeps the artwork still with brief fades. **Off** makes changes instant. The same choice applies to all themes. Your timer and simulation settings work the same way in each.
+
+<details>
+<summary>See the Appearance menu in game</summary>
+
+![Choosing Full motion and Night Relay on the title screen](docs/screenshots/v1.7.0/appearance.png)
+
+</details>
+
+## Title screen controls
+
+Click a setting or use its shortcut. These keys only control Turbo Sim on the title screen. The menu uses Korean when the game is set to Korean and English otherwise.
 
 | Key | Setting | What it changes |
 | --- | --- | --- |
-| F6 | Replays | Replay coverage in Simple. Restart to apply. |
-| F7 | Display presets | Switch between two saved combinations of F9 and F10. |
-| F8 | AI draft | How background teams pick and ban in Simple. |
+| F6 | Replays | Fast or Keep replays. Restart to apply. |
+| F7 | Display presets | Switch between two saved pairs of F9 and F10 settings. |
+| F8 | AI draft | Faster Days, Smart Turbo or Full Turbo. |
 | F9 | While simulating | Off, Timer, Live dashboard or Dashboard with reminders. |
-| F10 | FPS while waiting | How often the screen refreshes during a wait. |
+| F10 | FPS while waiting | Game default, Fixed 8 FPS, Automatic or Auto for match and weekly waits. |
+
+Preset 1 starts with the display off and the game's usual frame rate. Preset 2 starts with the live dashboard and Automatic. Changing F9 or F10 updates the selected preset.
 
 ## Replays and drafts
 
-If you use **Watch** or **Highlights**, choose **Keep replays** and restart. The game handles replays and AI drafts as usual. F8 saves your preference for the next time you use Fast.
+**Keep replays** leaves replay coverage and drafting to the game. F8 remembers your choice for the next time you use Fast. Switching to Keep cannot bring back an omitted replay.
 
-With **Fast**, some AI matches in Simple can have a score without a replay, even in your region. You can't recover an omitted replay by changing settings. This applies to all three draft modes.
+**Fast** can skip saving a replay for an AI match in Simple, even in your region. This applies to all three draft modes. F8 controls how eligible background teams pick and ban.
 
-- **Faster Days** leaves every pick and ban to the usual AI.
-- **Smart Turbo** chooses at random from legal options while both teams have one to three picks each. The AI handles the rest.
-- **Full Turbo** makes random legal choices throughout eligible drafts.
+- **Faster Days** keeps the usual AI for every pick and ban. This is the default.
+- **Smart Turbo** makes random legal choices while both teams have one to three picks each. The AI handles the rest.
+- **Full Turbo** makes random legal choices throughout the draft.
 
-Bans and Fearless rules still apply. Random choices can change results and standings. Your own matches in Manager, GM and Head Coach careers keep their usual drafts, as do fully simulated Reporter matches.
+Bans and Fearless rules still apply. Random draft choices can change results and standings. Your team's matches in Manager, GM and Head Coach keep their usual drafts, as do fully simulated Reporter matches.
 
-**Normal (Moderate) and Detailed** keep the game's AI and simulation detail. The calculation improvements work at all three intensities, including with Keep replays. If you switch away from Simple during a career, save and restart before advancing so the old draft setting doesn't carry over.
+**Normal (Moderate) and Detailed** keep the game's simulation detail and draft AI. If you switch away from Simple during a career, save and restart before advancing to clear the previous draft setting.
 
 ## During an advance
 
-On a fresh install, press **F7** once for **Live dashboard** with **Automatic** FPS. Press it again to go back to **Off** and **Game default**. F9 and F10 update just the selected preset.
+**Elapsed** counts the time the calendar panel is open. **Match wait** shows how much of that time went to waiting for other matches. A short summary normally appears when you return. If the sidebar is full, look for the time in the header.
 
-![Wingbeat showing elapsed time and match wait below the calendar](docs/screenshots/v1.6.0/wingbeat.png)
+Turn on **Show last advance** to keep **Last sim time** on screen, even with the dashboard off. In Night Relay, open **Last advance** on the left. The next advance replaces the time. Leaving the career clears it.
 
-*Wingbeat shows the timer and match wait below the progress bar.*
-
-**Elapsed** measures how long the calendar panel has been open. **Match wait** counts time spent waiting for other matches to finish. The summary stays for five seconds after the panel closes.
-
-**Automatic** lowers FPS during busy match waits. **Auto for match and weekly waits** also checks the load when the weekly progress bar stalls for 1.5 seconds. Choose **Game default** if Stop feels slow to respond, or **Fixed 8 FPS** for a steady cap during match waits.
-
-### Keep the last sim time on screen
-
-Turn on **Show last advance** in Settings. In Night Relay, select **Last advance** on the left and choose **On**. It works even with F9 set to Off.
-
-![Night Relay showing the last sim time in the Reporter sidebar](docs/screenshots/v1.6.0/night-relay.png)
-
-*Night Relay keeps the last time below Records in the Reporter sidebar.*
-
-Look for **Last sim time** in the sidebar or header. The next advance replaces it. If you press Stop, the timer includes the wait until the panel closes. Leaving the career clears the time.
+![Last sim time in the header after an advance](docs/screenshots/v1.7.0/last-time.png)
 
 ### Calendar reminders
 
-Choose **Dashboard with reminders** and start from Home with **When You Proceed** visible. Turbo Sim shows the first item and checks again if you return to Home.
+Choose **Dashboard with reminders** and start from Home with **When You Proceed** visible. Turbo Sim shows the first item and checks it again when you return to Home.
 
-To track a date across careers, close the game and replace `home` in `mods/Turbo_Sim/target.txt` with a time such as `2026-02-06 16:30`. Restore `home` to clear it.
+For a specific date, close the game and replace `home` in `mods/Turbo_Sim/target.txt` with an in-game date and time such as `2026-02-06 16:30`. This applies across careers. Restore `home` to clear it.
 
-The live reminder covers the starting day and the next six days. If it turns amber, check the month and year and **press Stop yourself**. The calendar can keep moving while the game finishes pending work. On the weekly display, the date check happens when you return.
+**Press Stop yourself.** On the centered calendar, the live alert covers the starting day and the next six days. Check the month and year when it turns amber. The weekly strip checks on return. Pending matches can carry you past the target.
 
-## Troubleshooting
+### FPS while waiting
 
-- **Missing settings banner?** Close Load, Mods or Options. Check the DLL path, set `enabled.txt` to `on` and restart. A game update may require a new version of the mod.
+**Automatic** reduces rendering during busy match waits. **Auto for match and weekly waits** also checks CPU load when a partially filled weekly bar stalls for 1.5 seconds. **Fixed 8 FPS** applies to match waits only. If Stop feels slow, try **Game default**.
+
+## Troubleshooting and removal
+
+- **No banner?** Close any open title screen menus. Check the DLL path, set `enabled.txt` to `on` and restart. A different game build may need a mod update.
+- **No dashboard?** Check F9 on the current preset. Changing the theme alone leaves the display setting unchanged.
 - **Settings won't save?** Check that the game can write to the Turbo_Sim folder.
-- **Long waits in Reporter?** The game may have several full matches to finish. The schedule, active champion pool and match lengths all affect the wait.
-
-Turbo Sim uses Korean when the game is set to Korean and English otherwise.
+- **Still waiting on a match?** The schedule, champion pool, match lengths and your hardware all affect the wait.
+- **Removing Turbo Sim?** Close the game, move the Turbo_Sim folder out of `mods` and restart. Completed matches keep their results.
 
 The Windows build was tested in single-player under Wine. Native Windows display scaling and multiplayer are unverified.
 
-[Build and verification instructions](docs/BUILD.md)
+Thanks to **ToMoyo** for suggesting the persistent last sim time and **Flover** for playtesting feedback.
+
+[Build and verification instructions](docs/BUILD.md) · [Release notes](RELEASE-1.7.0.md)

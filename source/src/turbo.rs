@@ -24,23 +24,23 @@ static TFM2_TURBO_DRAFT_JOBS: AtomicU64 = AtomicU64::new(0);
 
 pub(crate) fn fast_choices() -> u64 { TFM2_TURBO_DRAFT_JOBS.load(Ordering::Relaxed) }
 
-const COPY_RVA: usize = 0x0462_4f33;
-const DISPATCH_RVA: usize = 0x030b_d5e0;
-const CALENDAR_ROUTE_RVA: usize = 0x035b_6d40;
+const COPY_RVA: usize = 0x0483_7d73;
+const DISPATCH_RVA: usize = 0x0397_b5b0;
+const CALENDAR_ROUTE_RVA: usize = 0x0360_7fa0;
 const CALENDAR_ROUTE_ENTRY: [u8; 19] = [
     0x55, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x53, 0x48, 0x81,
     0xec, 0x98, 0x00, 0x00, 0x00,
 ];
-const FIRST_RELAY_RVA: usize = 0x0633_0000;
+const FIRST_RELAY_RVA: usize = 0x0658_0000;
 const PAGE_READWRITE: u32 = 0x04;
 const PAGE_EXECUTE_READ: u32 = 0x20;
 const PAGE_EXECUTE_READWRITE: u32 = 0x40;
 const COMMIT_AND_RESERVE: u32 = 0x3000;
 const MEM_RELEASE: u32 = 0x8000;
 const CALL_SITES: [(usize, [u8; 5]); 3] = [
-    (0x0359_abdf, [0xe8, 0x4f, 0xa3, 0x08, 0x01]),
-    (0x0359_adf8, [0xe8, 0xe3, 0x27, 0xb2, 0xff]),
-    (0x035a_33cc, [0xe8, 0x0f, 0xa2, 0xb1, 0xff]),
+    (0x035e_bf4e, [0xe8, 0x20, 0xbe, 0x24, 0x01]),
+    (0x035e_c3bd, [0xe8, 0xee, 0xf1, 0x38, 0x00]),
+    (0x035f_4a6e, [0xe8, 0x3d, 0x6b, 0x38, 0x00]),
 ];
 
 static STATUS: OnceLock<Result<(), &'static str>> = OnceLock::new();
@@ -114,11 +114,11 @@ unsafe fn install() -> Result<(), &'static str> {
     }
     let calendar_route = image.add(CALENDAR_ROUTE_RVA);
     if slice::from_raw_parts(calendar_route, CALENDAR_ROUTE_ENTRY.len()) != CALENDAR_ROUTE_ENTRY {
-        return Err("The calendar route differs from the verified 0.8.0 build.");
+        return Err("The calendar route differs from the verified 0.8.1 build.");
     }
     for (rva, original) in CALL_SITES {
         if slice::from_raw_parts(image.add(rva), original.len()) != original {
-            return Err("A draft call site differs from the verified 0.8.0 build.");
+            return Err("A draft call site differs from the verified 0.8.1 build.");
         }
     }
 
